@@ -402,6 +402,47 @@ void main() {
     expect(after, contains('记这笔后，今天还能花 ¥${money(projected)}'));
   });
 
+  testWidgets('budget link row: income mode raises the allowance, never deducts',
+      (tester) async {
+    final budget = BudgetMonth(
+      id: 'b-2026-09',
+      yearMonth: '2026-09',
+      incomeCents: 560000,
+      savingsTargetCents: 200000,
+      createdAt: midday,
+      updatedAt: midday,
+    );
+    await tester.pumpWidget(harness(now: midday, budget: budget));
+    await tester.pumpAndSettle();
+
+    final snapshot = BudgetEngine.compute(
+      budget: budget,
+      transactions: const <Transaction>[],
+      now: midday,
+    );
+
+    // Same amount under both modes: expense must drop it, income must raise it.
+    await tester.tap(find.text('收入'));
+    await tester.pumpAndSettle();
+    await tapKey(tester, '1');
+    await tapKey(tester, '5');
+
+    final asIncome = BudgetEngine.projectedTodayRemainingCents(
+      snapshot: snapshot,
+      amountCents: 1500,
+      isIncome: true,
+    )!;
+    final asExpense = BudgetEngine.projectedTodayRemainingCents(
+      snapshot: snapshot,
+      amountCents: 1500,
+      isIncome: false,
+    )!;
+    expect(asIncome, greaterThan(asExpense),
+        reason: 'an income entry must not be projected as an expense');
+    expect(linkRowText(tester),
+        contains('记这笔后，今天还能花 ¥${money(asIncome)}'));
+  });
+
   testWidgets('typography: amount and key numbers use Playfair, symbols sans',
       (tester) async {
     await tester.pumpWidget(harness(now: midday));

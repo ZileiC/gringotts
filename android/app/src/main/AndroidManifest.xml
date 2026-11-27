@@ -1,4 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- T-16 P0-1: INTERNET used to exist only in the debug/profile manifests,
+         so release builds had no network at all and every AI request died with
+         SocketException ("连不上", regardless of provider or key). -->
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application
         android:label="Gringotts"
         android:name="${applicationName}"

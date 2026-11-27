@@ -16,6 +16,16 @@ Ground rules already frozen for this milestone: the model receives aggregated st
 never raw transactions — and the API key lives in `flutter_secure_storage`, never in logs, the
 repository or the APK's assets.
 
+### Fixed
+- **Month-end savings now carry the month's real balance.** The settlement card used to turn the
+  planned savings target into an asset, so what was saved could never differ from what was planned.
+  It now values the asset at the month's actual net balance — guaranteed income, plus one-off
+  income, minus spending — and it only appears once that month has ended, so a running month can
+  never lock in an amount that is still changing.
+- **Quick entry no longer treats income as spending.** With the income switch on, the "today's
+  allowance after this entry" line still consumed the amount as an expense. It now re-derives the
+  day quota with the income added, so the figure moves in the right direction.
+
 ## M1.1.1 — 2026-09-15
 
 ### Fixed

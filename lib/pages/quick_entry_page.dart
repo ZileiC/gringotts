@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -265,6 +265,7 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
                     transactions: transactions,
                     amountCents: amount ?? 0,
                     now: now,
+                    isIncome: _isIncome,
                   ),
                 if (budget != null) const SizedBox(height: AppSpacing.s),
                 _CategoryGrid(
@@ -458,19 +459,24 @@ class _AmountRow extends StatelessWidget {
   }
 }
 
-/// Budget link: what today's allowance becomes once this amount is recorded.
+/// Budget link: what today's allowance becomes once this entry is recorded.
+///
+/// The projection follows the entry type: an expense grows 今日已花 (1:1), an
+/// income grows 临时收入 I and therefore re-derives Q_d over the days left.
 class _BudgetLinkRow extends StatelessWidget {
   const _BudgetLinkRow({
     required this.budget,
     required this.transactions,
     required this.amountCents,
     required this.now,
+    required this.isIncome,
   });
 
   final BudgetMonth budget;
   final List<Transaction> transactions;
   final int amountCents;
   final DateTime now;
+  final bool isIncome;
 
   @override
   Widget build(BuildContext context) {
@@ -481,12 +487,12 @@ class _BudgetLinkRow extends StatelessWidget {
     );
     // T-15c: the projection goes through the same derived function the Hero
     // reads (DESIGN_MAIN section 2.2 v2) - one formula, two call sites.
-    final quota = snapshot.todayQuotaCents;
-    if (quota == null) return const SizedBox.shrink();
-    final after = BudgetEngine.todayRemainingCents(
-      todayQuotaCents: quota,
-      todaySpentCents: snapshot.todaySpentCents + amountCents,
+    final after = BudgetEngine.projectedTodayRemainingCents(
+      snapshot: snapshot,
+      amountCents: amountCents,
+      isIncome: isIncome,
     );
+    if (after == null) return const SizedBox.shrink();
     return Container(
       padding: const EdgeInsets.symmetric(
         vertical: AppSpacing.linkRowPadding,
@@ -519,6 +525,11 @@ class _BudgetLinkRow extends StatelessWidget {
             ),
           ],
         ),
+        // T-16 P1: pinned to one line. This row sits between the amount and the
+        // keypad; when its copy wrapped it grew and pushed the keypad's bottom
+        // row out of the hit-test area (the decimal key tap missed there).
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
       ),
     );
   }

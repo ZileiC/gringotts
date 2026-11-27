@@ -1,4 +1,4 @@
-﻿import 'dart:io';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gringotts/data/app_database.dart';
@@ -186,17 +186,18 @@ void main() {
     expect(s.spentCents, 0);
   });
 
-  test('(7) source: Hero and quick-entry preview share todayRemainingCents', () {
+  test('(7) source: Hero and quick-entry preview share the v2 formula', () {
     final hero = File('lib/pages/home_page.dart').readAsStringSync();
     final preview = File('lib/pages/quick_entry_page.dart').readAsStringSync();
     expect(hero, contains('todayRemainingCents'));
-    expect(preview, contains('todayRemainingCents'));
+    expect(preview, contains('projectedTodayRemainingCents'));
     expect(preview.contains('liveDailyCents'), isFalse,
         reason: 'the preview must not keep the retired formula');
 
     final engine = File('lib/services/budget_engine.dart').readAsStringSync();
     expect(engine, contains('static int todayQuotaCents('));
     expect(engine, contains('static int todayRemainingCents('));
+    expect(engine, contains('static int? projectedTodayRemainingCents('));
   });
 
   test('(8) chart 1 allowance stays Q_base (fixedDailyCents, untouched)', () {
@@ -277,5 +278,58 @@ void main() {
       now: DateTime(2026, 9, 16),
     );
     expect(noisy.todayQuotaCents, clean.todayQuotaCents);
+  });
+
+  group('(10) quick-entry projection follows the entry type', () {
+    final budget = _budget(incomeCents: 140000, savingsTargetCents: 0);
+    final now = DateTime(2026, 9, 16, 12);
+    final snapshot = BudgetEngine.compute(
+      budget: budget,
+      transactions: const <Transaction>[],
+      now: now,
+    );
+
+    test('expense drops 今天还能花 by exactly the amount', () {
+      final before = snapshot.todayRemainingCents!;
+      final after = BudgetEngine.projectedTodayRemainingCents(
+        snapshot: snapshot,
+        amountCents: 1500,
+        isIncome: false,
+      );
+      expect(after, before - 1500);
+    });
+
+    test('income raises the quota instead of consuming it', () {
+      final before = snapshot.todayRemainingCents!;
+      final after = BudgetEngine.projectedTodayRemainingCents(
+        snapshot: snapshot,
+        amountCents: 1500,
+        isIncome: true,
+      )!;
+      final expectedQuota = BudgetEngine.todayQuotaCents(
+        budgetCents: snapshot.budgetCents!,
+        tempIncomeCents: snapshot.tempIncomeCents + 1500,
+        spentBeforeTodayCents: snapshot.spentBeforeTodayCents,
+        remainingDays: snapshot.remainingDays,
+      );
+      expect(after, expectedQuota - snapshot.todaySpentCents);
+      expect(after, greaterThan(before),
+          reason: 'income must never be deducted as an expense');
+    });
+
+    test('the same amount flips direction when the type flips', () {
+      final asExpense = BudgetEngine.projectedTodayRemainingCents(
+        snapshot: snapshot,
+        amountCents: 5000,
+        isIncome: false,
+      )!;
+      final asIncome = BudgetEngine.projectedTodayRemainingCents(
+        snapshot: snapshot,
+        amountCents: 5000,
+        isIncome: true,
+      )!;
+      expect(asExpense, lessThan(snapshot.todayRemainingCents!));
+      expect(asIncome, greaterThan(snapshot.todayRemainingCents!));
+    });
   });
 }

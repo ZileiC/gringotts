@@ -76,14 +76,15 @@ class _HomePageState extends ConsumerState<HomePage> {
     );
   }
 
-  /// Confirms the month's plan: one savings asset, then the budget row stops
-  /// prompting (the card disappears with the refreshed stream).
-  Future<void> _confirmSavings(BudgetMonth budget) async {
+  /// Confirms the month's outcome: one savings asset valued at the month's
+  /// actual net balance, then the budget row stops prompting (the card
+  /// disappears with the refreshed stream).
+  Future<void> _confirmSavings(BudgetMonth budget, int valueCents) async {
     final service = SavingsPlanService(
       budgetRepo: ref.read(budgetRepositoryProvider),
       assetRepo: ref.read(assetRepositoryProvider),
     );
-    final asset = await service.confirm(budget);
+    final asset = await service.confirm(budget, valueCents: valueCents);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
@@ -135,14 +136,21 @@ class _HomePageState extends ConsumerState<HomePage> {
                         now: asOf,
                         isCurrentMonth: _isCurrentMonth,
                       );
+                      final savings = SavingsPlan.monthSavings(
+                        budget: budget,
+                        transactions: transactions,
+                      );
                       return _HomeContent(
                         controller: _scroll,
                         month: _month,
                         budget: budget,
                         snapshot: snapshot,
                         transactions: transactions,
+                        monthEnded: SavingsPlan.hasEnded(_month, now),
+                        savingsSummary: savings,
                         onSetBudget: () => _openBudgetSheet(budget),
-                        onSavingsConfirm: () => _confirmSavings(budget!),
+                        onSavingsConfirm: (valueCents) =>
+                            _confirmSavings(budget!, valueCents),
                         onSavingsSkip: () => _skipSavings(budget!),
                       );
                     },
@@ -264,6 +272,8 @@ class _HomeContent extends StatelessWidget {
     required this.budget,
     required this.snapshot,
     required this.transactions,
+    required this.monthEnded,
+    required this.savingsSummary,
     required this.onSetBudget,
     required this.onSavingsConfirm,
     required this.onSavingsSkip,
@@ -274,8 +284,10 @@ class _HomeContent extends StatelessWidget {
   final BudgetMonth? budget;
   final BudgetSnapshot snapshot;
   final List<Transaction> transactions;
+  final bool monthEnded;
+  final MonthSavings? savingsSummary;
   final VoidCallback onSetBudget;
-  final VoidCallback onSavingsConfirm;
+  final ValueChanged<int> onSavingsConfirm;
   final VoidCallback onSavingsSkip;
 
   @override
@@ -289,13 +301,16 @@ class _HomeContent extends StatelessWidget {
           _OnboardingCard(onSetBudget: onSetBudget)
         else
           _HeroCard(snapshot: snapshot),
-        if (SavingsPlan.shouldPrompt(budget)) ...[
+        if (SavingsPlan.shouldPrompt(
+          budget: budget,
+          actualSavingsCents: savingsSummary?.netCents,
+          monthEnded: monthEnded,
+        )) ...[
           const SizedBox(height: AppSpacing.m),
           _SavingsCard(
-            budget: budget!,
             month: month,
-            monthEnd: SavingsPlan.isMonthEnd(DateTime.now(), month),
-            onConfirm: onSavingsConfirm,
+            summary: savingsSummary!,
+            onConfirm: () => onSavingsConfirm(savingsSummary!.netCents),
             onSkip: onSavingsSkip,
           ),
         ],
@@ -412,23 +427,22 @@ class _HeroCard extends StatelessWidget {
     );
   }
 }
-/// T-21 / DESIGN_MAIN 11.5: month-end planned-savings -> asset card.
+/// DESIGN_MAIN 11.5 (revised): month-end actual-savings -> asset card.
 ///
-/// Two actions only: 存进资产 (creates one savings asset) and 这个月没攒够
-/// (writes the skip timestamp, zero assets). The card disappears as soon as
-/// either timestamp is set, because the budget stream refreshes.
+/// The amount is the month's net balance, not the planned target. Two actions
+/// only: 存进资产 (creates one savings asset) and 这个月不存 (writes the skip
+/// timestamp, zero assets). The card disappears as soon as either timestamp is
+/// set, because the budget stream refreshes.
 class _SavingsCard extends StatelessWidget {
   const _SavingsCard({
-    required this.budget,
     required this.month,
-    required this.monthEnd,
+    required this.summary,
     required this.onConfirm,
     required this.onSkip,
   });
 
-  final BudgetMonth budget;
   final DateTime month;
-  final bool monthEnd;
+  final MonthSavings summary;
   final VoidCallback onConfirm;
   final VoidCallback onSkip;
 
@@ -442,22 +456,21 @@ class _SavingsCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('本月计划存款', style: theme.textTheme.titleLarge),
+            Text('本月实际存款', style: theme.textTheme.titleLarge),
             const SizedBox(height: AppSpacing.xs),
             Text(
-              '计划把 \u00a5${_money(budget.savingsTargetCents)} 存成资产'
+              '按结余 \u00a5${_money(summary.netCents)} 存成资产'
               '（${SavingsPlan.assetName(month)}）',
               style: theme.textTheme.bodySmall,
             ),
-            if (monthEnd) ...[
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                '这个月快结束了',
-                key: const Key('home_savings_month_end'),
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: AppColors.goldAccent),
-              ),
-            ],
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              '保底 \u00a5${_money(summary.baselineIncomeCents)} \u00b7 '
+              '临时 \u00a5${_money(summary.tempIncomeCents)} \u00b7 '
+              '支出 \u00a5${_money(summary.expenseCents)}',
+              key: const Key('home_savings_breakdown'),
+              style: theme.textTheme.bodySmall,
+            ),
             const SizedBox(height: AppSpacing.m),
             Row(
               children: [
@@ -473,7 +486,7 @@ class _SavingsCard extends StatelessWidget {
                   child: OutlinedButton(
                     key: const Key('savings_skip'),
                     onPressed: onSkip,
-                    child: const Text('这个月没攒够'),
+                    child: const Text('这个月不存'),
                   ),
                 ),
               ],

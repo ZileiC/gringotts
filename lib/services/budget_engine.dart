@@ -35,6 +35,8 @@ class BudgetSnapshot {
     required this.todayCount,
     required this.daysInMonth,
     required this.remainingDays,
+    required this.tempIncomeCents,
+    required this.spentBeforeTodayCents,
   });
 
   /// Spendable ceiling for the month: income - planned savings.
@@ -76,6 +78,15 @@ class BudgetSnapshot {
 
   final int daysInMonth;
   final int remainingDays;
+
+  /// 临时收入 I: the month's confirmed income flows (DESIGN_MAIN 11.7
+  /// aggregation). Feeds the [todayQuotaCents] numerator; the quick-entry
+  /// projection needs it to re-derive the quota when the entry is income.
+  final int tempIncomeCents;
+
+  /// 今天之前的支出 E− = S − T. The quota numerator subtracts it; the entry
+  /// projection reuses it unchanged.
+  final int spentBeforeTodayCents;
 
   /// True when a budget exists for the month.
   bool get hasBudget => budgetCents != null;
@@ -175,6 +186,37 @@ class BudgetEngine {
   }) =>
       todayQuotaCents - todaySpentCents;
 
+  /// 今天还能花 after one entry of [amountCents] is recorded now.
+  ///
+  /// Expense: only T grows, so the figure drops by exactly the amount (the
+  /// 1:1 invariant). Income: I grows, so Q_d is re-derived over the days left
+  /// (DESIGN_MAIN 2.2) and T stays put. Null when [snapshot] has no live quota.
+  static int? projectedTodayRemainingCents({
+    required BudgetSnapshot snapshot,
+    required int amountCents,
+    required bool isIncome,
+  }) {
+    final budget = snapshot.budgetCents;
+    final quota = snapshot.todayQuotaCents;
+    if (budget == null || quota == null) return null;
+    if (!isIncome) {
+      return todayRemainingCents(
+        todayQuotaCents: quota,
+        todaySpentCents: snapshot.todaySpentCents + amountCents,
+      );
+    }
+    final projectedQuota = todayQuotaCents(
+      budgetCents: budget,
+      tempIncomeCents: snapshot.tempIncomeCents + amountCents,
+      spentBeforeTodayCents: snapshot.spentBeforeTodayCents,
+      remainingDays: snapshot.remainingDays,
+    );
+    return todayRemainingCents(
+      todayQuotaCents: projectedQuota,
+      todaySpentCents: snapshot.todaySpentCents,
+    );
+  }
+
   /// Confirmed expense cents in [year]-[month] (drafts/income/transfer excluded).
   static int spentCentsInMonth(
     List<Transaction> transactions, {
@@ -237,6 +279,8 @@ class BudgetEngine {
         todayCount: today.count,
         daysInMonth: days,
         remainingDays: left,
+        tempIncomeCents: 0,
+        spentBeforeTodayCents: 0,
       );
     }
 
@@ -246,24 +290,26 @@ class BudgetEngine {
     );
     final remaining = monthly - spent;
 
+    // 临时收入 I: the ONE income aggregation from section 11.7, month-scoped
+    // (this engine receives every month's rows, like the other helpers).
+    final tempIncome = StatisticsService.totals(
+      transactions
+          .where((t) =>
+              t.occurredAt.year == now.year && t.occurredAt.month == now.month)
+          .toList(),
+    ).incomeCents;
+    final beforeToday = spent - today.cents;
+
     // T-15c: 今天还能花 shares the v2 formula the Hero and the quick-entry
     // preview both read. A history month has no 'today' (section 2.3), so the
     // two derived values stay null there.
     int? quota;
     int? todayLeft;
     if (isCurrentMonth) {
-      // 临时收入 I: the ONE income aggregation from section 11.7, month-scoped
-      // (this engine receives every month's rows, like the other helpers).
-      final tempIncome = StatisticsService.totals(
-        transactions
-            .where((t) =>
-                t.occurredAt.year == now.year && t.occurredAt.month == now.month)
-            .toList(),
-      ).incomeCents;
       final quotaValue = todayQuotaCents(
         budgetCents: monthly,
         tempIncomeCents: tempIncome,
-        spentBeforeTodayCents: spent - today.cents,
+        spentBeforeTodayCents: beforeToday,
         remainingDays: left,
       );
       quota = quotaValue;
@@ -285,6 +331,8 @@ class BudgetEngine {
       todayCount: today.count,
       daysInMonth: days,
       remainingDays: left,
+      tempIncomeCents: tempIncome,
+      spentBeforeTodayCents: beforeToday,
     );
   }
 

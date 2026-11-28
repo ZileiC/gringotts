@@ -15,6 +15,7 @@ import '../services/export_service.dart';
 import '../services/chart_scale.dart';
 import '../services/statistics_service.dart';
 import '../ui/ledger_row.dart';
+import '../ui/money_format.dart';
 import '../ui/month_popover.dart';
 import '../ui/motion.dart';
 import '../ui/tokens.dart';
@@ -270,19 +271,13 @@ class _StatsPageState extends ConsumerState<StatsPage>
                                 children: [
                                   const Text('收支趋势', style: _St.serifTitle),
                                   const SizedBox(height: 6),
-                                  _Reveal(
+                                  _FadeRise(
                                     delayFactor: 0.18,
-                                    builder: (context, t) => Opacity(
-                                      opacity: t,
-                                      child: Transform.translate(
-                                        offset: Offset(0, 8 * (1 - t)),
-                                        child: _TrendChart(
-                                          points: series.points,
-                                          range: _range,
-                                          hasBudget: bars.any(
-                                            (b) => b.allowanceCents != null,
-                                          ),
-                                        ),
+                                    child: _TrendChart(
+                                      points: series.points,
+                                      range: _range,
+                                      hasBudget: bars.any(
+                                        (b) => b.allowanceCents != null,
                                       ),
                                     ),
                                   ),
@@ -296,17 +291,15 @@ class _StatsPageState extends ConsumerState<StatsPage>
                                 children: [
                                   const Text('支出类别占比', style: _St.serifTitle),
                                   const SizedBox(height: 6),
-                                  _Reveal(
+                                  _FadeRise(
                                     delayFactor: 0.3,
-                                    builder: (context, t) => Opacity(
-                                      opacity: t,
-                                      child: Transform.translate(
-                                        offset: Offset(0, 8 * (1 - t)),
-                                        child: _CategoryPieCard(
-                                          transactions: transactions,
-                                          categoryRepo: _categoryRepo,
-                                        ),
+                                    child: _CategoryPieCard(
+                                      transactions: transactions,
+                                      monthTransactions: LedgerGrouping.inMonth(
+                                        transactions,
+                                        _month,
                                       ),
+                                      categoryRepo: _categoryRepo,
                                     ),
                                   ),
                                 ],
@@ -735,12 +728,9 @@ class _SectionPanel extends StatelessWidget {
 /// Staged chart entry: values grow from zero over 640ms, one curve, and the
 /// whole thing collapses to the final frame when motion is reduced.
 class _Reveal extends StatelessWidget {
-  const _Reveal({required this.builder, this.delayFactor = 0.0});
+  const _Reveal({required this.builder});
 
   final Widget Function(BuildContext context, double t) builder;
-
-  /// Fraction of the timeline this chart waits before it starts (0..0.4).
-  final double delayFactor;
 
   @override
   Widget build(BuildContext context) {
@@ -749,11 +739,38 @@ class _Reveal extends StatelessWidget {
       tween: Tween<double>(begin: 0, end: 1),
       duration: AppMotion.chartReveal,
       curve: Curves.easeOutCubic,
-      builder: (context, raw, _) {
-        final span = 1 - delayFactor;
-        final t = ((raw - delayFactor) / span).clamp(0.0, 1.0);
-        return builder(context, t);
-      },
+      builder: (context, t, _) => builder(context, t),
+    );
+  }
+}
+
+/// Entry for a section whose content must NOT rebuild per frame: the child is
+/// built once and only its opacity and offset animate.
+class _FadeRise extends StatelessWidget {
+  const _FadeRise({required this.child, this.delayFactor = 0.0});
+
+  final Widget child;
+  final double delayFactor;
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: AppMotion.chartReveal,
+      curve: Interval(
+        delayFactor.clamp(0.0, 0.9),
+        1,
+        curve: Curves.easeOutCubic,
+      ),
+      builder: (context, t, builtChild) => Opacity(
+        opacity: t,
+        child: Transform.translate(
+          offset: Offset(0, 8 * (1 - t)),
+          child: builtChild,
+        ),
+      ),
+      child: child,
     );
   }
 }
@@ -1019,6 +1036,7 @@ class _SpendChartCardState extends State<_SpendChartCard> {
           children: [
             Positioned.fill(
               child: BarChart(
+                duration: Duration.zero,
                 BarChartData(
                   minY: 0,
                   maxY: maxY,
@@ -1045,8 +1063,8 @@ class _SpendChartCardState extends State<_SpendChartCard> {
                   barTouchData: BarTouchData(
                     enabled: true,
                     touchTooltipData: BarTouchTooltipData(
-                      getTooltipItem:
-                          (group, groupIndex, rod, rodIndex) => null,
+                      getTooltipItem: (group, groupIndex, rod, rodIndex) =>
+                          null,
                     ),
                     touchCallback: (event, response) {
                       if (event is! FlTapUpEvent) return;
@@ -1136,7 +1154,8 @@ class _SpendChartCardState extends State<_SpendChartCard> {
         ? drawn
         : math.min(allowance, maxY);
     final base = math.min(drawn, drawnAllowance) * reveal;
-    final over = math.max(0.0, drawn - math.min(drawn, drawnAllowance)) * reveal;
+    final over =
+        math.max(0.0, drawn - math.min(drawn, drawnAllowance)) * reveal;
     final items = <BarChartRodStackItem>[
       BarChartRodStackItem(0, base, AppColors.goldDeep),
       if (over > 0)
@@ -1278,6 +1297,7 @@ class _TrendChartState extends State<_TrendChart> {
                     children: [
                       Positioned.fill(
                         child: LineChart(
+                          duration: Duration.zero,
                           LineChartData(
                             minY: 0,
                             maxY: maxY,
@@ -1583,10 +1603,12 @@ class _TempIncomeLeaderPainter extends CustomPainter {
 class _CategoryPieCard extends ConsumerStatefulWidget {
   const _CategoryPieCard({
     required this.transactions,
+    required this.monthTransactions,
     required this.categoryRepo,
   });
 
   final List<Transaction> transactions;
+  final List<Transaction> monthTransactions;
   final CategoryRepository categoryRepo;
 
   @override
@@ -1597,20 +1619,34 @@ class _CategoryPieCardState extends ConsumerState<_CategoryPieCard> {
   /// Touched slice index; the centre readout and the slice radius follow it.
   int? _touched;
 
+  /// Default view is the selected month; the toggle opens the all-time total.
+  bool _monthly = true;
+
+  /// Category names are looked up once per repository, not per rebuild.
+  late Future<List<Category>> _categories;
+
+  @override
+  void initState() {
+    super.initState();
+    _categories = widget.categoryRepo.watchAll().first;
+  }
+
+  @override
+  void didUpdateWidget(covariant _CategoryPieCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.categoryRepo, widget.categoryRepo)) {
+      _categories = widget.categoryRepo.watchAll().first;
+    }
+  }
+
   List<Transaction> get transactions => widget.transactions;
+  List<Transaction> get monthTransactions => widget.monthTransactions;
   CategoryRepository get categoryRepo => widget.categoryRepo;
 
   @override
   Widget build(BuildContext context) {
-    final totals = StatisticsService.expenseByCategory(transactions);
-    if (totals.isEmpty) {
-      return const _SectionPanel(
-        child: Padding(
-          padding: EdgeInsets.all(AppSpacing.l),
-          child: Center(child: Text('暂无支出数据')),
-        ),
-      );
-    }
+    final scoped = _monthly ? monthTransactions : transactions;
+    final totals = StatisticsService.expenseByCategory(scoped);
     final grand = totals.fold<int>(0, (sum, t) => sum + t.cents);
     // Single shared slicing function (home donut uses the same one, capped at
     // 3 named slices there); this page keeps every category.
@@ -1618,9 +1654,22 @@ class _CategoryPieCardState extends ConsumerState<_CategoryPieCard> {
       totals,
       maxNamed: totals.length,
     );
+    final allTotals = StatisticsService.expenseByCategory(transactions);
+    final allSlices = StatisticsService.chartSlices(
+      allTotals,
+      maxNamed: allTotals.length,
+    );
+    if (allSlices.isEmpty) {
+      return const _SectionPanel(
+        child: Padding(
+          padding: EdgeInsets.all(AppSpacing.l),
+          child: Center(child: Text('暂无支出数据')),
+        ),
+      );
+    }
 
     return FutureBuilder<List<Category>>(
-      future: categoryRepo.watchAll().first,
+      future: _categories,
       builder: (context, snapshot) {
         final categories = snapshot.data ?? const <Category>[];
         String name(String? id) {
@@ -1630,111 +1679,294 @@ class _CategoryPieCardState extends ConsumerState<_CategoryPieCard> {
           return '未分类';
         }
 
+        final touched = (_touched != null && _touched! < slices.length)
+            ? _touched!
+            : null;
         return _SectionPanel(
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.m),
             child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(
-                  height: 200,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      PieChart(
-                        PieChartData(
-                          centerSpaceRadius: 38,
-                          pieTouchData: PieTouchData(
-                            enabled: true,
-                            touchCallback: (event, response) {
-                              if (event is! FlTapUpEvent) return;
-                              final index = response
-                                  ?.touchedSection
-                                  ?.touchedSectionIndex;
-                              setState(() {
-                                _touched = index == _touched ? null : index;
-                              });
-                            },
-                          ),
-                          sections: [
-                            for (final slice in slices)
-                              PieChartSectionData(
-                                value: slice.cents.toDouble(),
-                                title: '${(slice.cents * 100 ~/ grand)}%',
-                                titleStyle: TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.chartSliceLabel(
-                                    slice.colorIndex,
-                                  ),
-                                ),
-                                color: AppColors.chartSliceColor(
-                                  slice.colorIndex,
-                                ),
-                                radius: _touched ==
-                                        slices.indexOf(slice)
-                                    ? 62
-                                    : 58,
-                              ),
-                          ],
-                        ),
-                      ),
-                      if (_touched != null && _touched! < slices.length)
-                        IgnorePointer(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                name(slices[_touched!].categoryId),
-                                style: const TextStyle(
-                                  fontFamily: AppFont.sansFamily,
-                                  fontSize: AppFont.smallLine,
-                                  color: AppColors.inkSecondary,
-                                ),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                statsMoney(slices[_touched!].cents),
-                                style: const TextStyle(
-                                  fontFamily: AppFont.numberFamily,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.ink,
-                                  fontFeatures: AppFont.tabularFigures,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.m),
-                Wrap(
-                  spacing: AppSpacing.m,
-                  runSpacing: AppSpacing.xs,
+                // Scope: this month or all time.
+                Row(
                   children: [
-                    for (final slice in slices)
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
+                    const Text('支出类别占比', style: _St.body),
+                    const Spacer(),
+                    _PieScopeToggle(
+                      monthly: _monthly,
+                      onChanged: (v) {
+                        setState(() {
+                          _monthly = v;
+                          _touched = null;
+                        });
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                if (slices.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 40),
+                    child: Center(
+                      child: Text(
+                        _monthly ? '这个月还没有支出' : '还没有支出记录',
+                        key: const Key('stats_pie_empty'),
+                        style: _St.body,
+                      ),
+                    ),
+                  )
+                else ...[
+                  _Reveal(
+                    builder: (context, t) => SizedBox(
+                      height: 180,
+                      child: Stack(
+                        alignment: Alignment.center,
                         children: [
-                          Container(
-                            width: 10,
-                            height: 10,
-                            color: AppColors.chartSliceColor(slice.colorIndex),
+                          PieChart(
+                            duration: Duration.zero,
+                            PieChartData(
+                              centerSpaceRadius: 42,
+                              sectionsSpace: 0,
+                              pieTouchData: PieTouchData(
+                                enabled: true,
+                                touchCallback: (event, response) {
+                                  if (event is! FlTapUpEvent) return;
+                                  final index = response
+                                      ?.touchedSection
+                                      ?.touchedSectionIndex;
+                                  setState(() {
+                                    _touched = index == _touched ? null : index;
+                                  });
+                                },
+                              ),
+                              sections: [
+                                for (final slice in slices)
+                                  PieChartSectionData(
+                                    value: math.max(0.0001, slice.cents * t),
+                                    title: '',
+                                    color: AppColors.chartSliceColor(
+                                      slice.colorIndex,
+                                    ),
+                                    radius: touched == slices.indexOf(slice)
+                                        ? 68
+                                        : 60,
+                                  ),
+                              ],
+                            ),
                           ),
-                          const SizedBox(width: AppSpacing.xs),
-                          Text(
-                            '${name(slice.categoryId)} ¥${slice.cents ~/ 100}',
-                            style: Theme.of(context).textTheme.bodySmall,
+                          IgnorePointer(
+                            child: Opacity(
+                              opacity: t,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    touched == null
+                                        ? (_monthly ? '本月支出' : '累计支出')
+                                        : name(slices[touched].categoryId),
+                                    style: _St.body,
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    MoneyFormat.yuan(
+                                      touched == null
+                                          ? grand
+                                          : slices[touched].cents,
+                                    ),
+                                    key: const Key('stats_pie_total'),
+                                    style: const TextStyle(
+                                      fontFamily: AppFont.numberFamily,
+                                      fontSize: 20,
+                                      height: 26 / 20,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.ink,
+                                      fontFeatures: AppFont.tabularFigures,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
                         ],
                       ),
-                  ],
-                ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  // Ranked ledger: name, share bar, amount, percent.
+                  for (var i = 0; i < slices.length; i++)
+                    _PieRankRow(
+                      key: Key('stats_pie_row_$i'),
+                      name: name(slices[i].categoryId),
+                      amount: MoneyFormat.yuan(slices[i].cents),
+                      percent: MoneyFormat.percent(slices[i].cents, grand),
+                      color: AppColors.chartSliceColor(slices[i].colorIndex),
+                      share: grand <= 0 ? 0 : slices[i].cents / grand,
+                      selected: touched == i,
+                      onTap: () =>
+                          setState(() => _touched = _touched == i ? null : i),
+                    ),
+                ],
               ],
             ),
           ),
         );
       },
+    );
+  }
+}
+
+/// "This month / total" switch of the category chart.
+class _PieScopeToggle extends StatelessWidget {
+  const _PieScopeToggle({required this.monthly, required this.onChanged});
+
+  final bool monthly;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 30,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadius.recordPill),
+        border: Border.all(color: AppColors.hairline),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _half('本月', monthly, () => onChanged(true)),
+          _half('总计', !monthly, () => onChanged(false)),
+        ],
+      ),
+    );
+  }
+
+  Widget _half(String label, bool on, VoidCallback onTap) {
+    return TouchedScale(
+      pressedScale: 0.96,
+      onTap: onTap,
+      child: Container(
+        height: 30,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          color: on ? AppColors.goldContainer : Colors.transparent,
+          borderRadius: BorderRadius.circular(AppRadius.recordPill),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontFamily: AppFont.sansFamily,
+            fontSize: AppFont.smallLine,
+            height: 16 / 12,
+            fontWeight: on ? FontWeight.w500 : FontWeight.w400,
+            color: on ? AppColors.goldAccent : AppColors.inkSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One category line: name, thin share bar, amount, percent.
+class _PieRankRow extends StatelessWidget {
+  const _PieRankRow({
+    super.key,
+    required this.name,
+    required this.amount,
+    required this.percent,
+    required this.color,
+    required this.share,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String name;
+  final String amount;
+  final String percent;
+  final Color color;
+  final double share;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return TouchedScale(
+      pressedScale: 0.99,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: AppFont.sansFamily,
+                      fontSize: 13,
+                      height: 18 / 13,
+                      fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                ),
+                Text(
+                  amount,
+                  style: const TextStyle(
+                    fontFamily: AppFont.sansFamily,
+                    fontSize: 13,
+                    height: 18 / 13,
+                    color: AppColors.ink,
+                    fontFeatures: AppFont.tabularFigures,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 44,
+                  child: Text(
+                    percent,
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      fontFamily: AppFont.sansFamily,
+                      fontSize: AppFont.smallLine,
+                      height: 18 / 12,
+                      color: AppColors.inkSecondary,
+                      fontFeatures: AppFont.tabularFigures,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: Container(
+                height: 3,
+                color: AppColors.hairline,
+                alignment: Alignment.centerLeft,
+                child: FractionallySizedBox(
+                  widthFactor: share.clamp(0.0, 1.0),
+                  child: Container(color: color),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

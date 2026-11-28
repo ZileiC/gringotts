@@ -288,6 +288,39 @@ void main() {
       expect(find.text('交通'), findsOneWidget);
     });
 
+    testWidgets('row opens the record detail page', (tester) async {
+      await tester.pumpWidget(harness(now: now, transactions: rows()));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('ledger_row_e2')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('record_detail_amount')), findsOneWidget);
+      expect(find.text('\u00a58.00'), findsOneWidget);
+      expect(find.byKey(const Key('record_detail_edit')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('record_detail_back')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ledger_list')), findsOneWidget);
+    });
+
+    testWidgets('month label opens the picker and walks years', (tester) async {
+      await tester.pumpWidget(harness(now: now, transactions: rows()));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('ledger_month_label')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('home_month_popover')), findsOneWidget);
+      expect(find.text('2026 年'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('month_popover_year_prev')));
+      await tester.pumpAndSettle();
+      expect(find.text('2025 年'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('month_popover_cell_3')));
+      await tester.pumpAndSettle();
+      expect(find.text('2025-03'), findsOneWidget);
+    });
+
     testWidgets('type filter keeps the same day headers and order',
         (tester) async {
       await tester.pumpWidget(harness(now: now, transactions: rows()));

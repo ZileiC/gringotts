@@ -6,8 +6,10 @@ import '../data/app_database.dart';
 import '../data/repositories/repositories.dart';
 import '../domain/models.dart';
 import '../ui/category_icons.dart';
+import '../ui/month_popover.dart';
 import '../ui/motion.dart';
 import '../ui/tokens.dart';
+import 'transaction_detail_page.dart';
 
 /// Type filter for the ledger. Filtering only removes rows - it never
 /// changes the grouping dimension (time) or the group order.
@@ -130,6 +132,9 @@ class LedgerPage extends ConsumerStatefulWidget {
 class _LedgerPageState extends ConsumerState<LedgerPage> {
   LedgerFilter _filter = LedgerFilter.all;
 
+  /// Month picker panel; the label doubles as its trigger.
+  bool _monthOpen = false;
+
   DateTime _now() => widget.now?.call() ?? DateTime.now();
 
   /// Shared selected month (analysis / ledger / stats are one source).
@@ -159,12 +164,15 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
         .select(DateTime(_month.year, _month.month + delta, 1));
   }
 
-  Future<void> _openEdit(Transaction transaction, List<Category> categories) {
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) =>
-          _LedgerEditSheet(transaction: transaction, categories: categories),
+  /// Opens the record detail page; editing and deletion live there.
+  void _openDetail(Transaction transaction, List<Category> categories) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TransactionDetailPage(
+          transactionId: transaction.id,
+          categories: categories,
+        ),
+      ),
     );
   }
 
@@ -188,43 +196,76 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
               final monthRows = LedgerGrouping.inMonth(all, _month);
               final visible = LedgerGrouping.applyFilter(monthRows, _filter);
               final groups = LedgerGrouping.groupByDay(visible);
-              return Column(
+              return Stack(
                 children: [
-                  _MonthFilterBar(
-                    monthLabel: LedgerGrouping.monthLabel(_month),
-                    canGoForward: !_isCurrentMonth,
-                    filter: _filter,
-                    count: visible.length,
-                    onPrev: () => _shiftMonth(-1),
-                    onNext: () => _shiftMonth(1),
-                    onFilter: (f) => setState(() => _filter = f),
-                  ),
-                  Expanded(
-                    child: groups.isEmpty
-                        ? const Center(child: Text('这个月还没有记录'))
-                        : ListView(
-                            key: const Key('ledger_list'),
-                            physics: const InertialScrollPhysics(),
-                            padding: const EdgeInsets.only(
-                              bottom: AppSpacing.xl,
-                            ),
-                            children: [
-                              for (final group in groups) ...[
-                                _DayHeader(
-                                  day: group.day,
-                                  netCents: group.netCents,
-                                  now: _now(),
+                  Column(
+                    children: [
+                      _MonthFilterBar(
+                        monthLabel: LedgerGrouping.monthLabel(_month),
+                        canGoForward: !_isCurrentMonth,
+                        filter: _filter,
+                        count: visible.length,
+                        open: _monthOpen,
+                        onPrev: () => _shiftMonth(-1),
+                        onNext: () => _shiftMonth(1),
+                        onMonthTap: () =>
+                            setState(() => _monthOpen = !_monthOpen),
+                        onFilter: (f) => setState(() => _filter = f),
+                      ),
+                      Expanded(
+                        child: groups.isEmpty
+                            ? const Center(child: Text('这个月还没有记录'))
+                            : ListView(
+                                key: const Key('ledger_list'),
+                                physics: const InertialScrollPhysics(),
+                                padding: const EdgeInsets.only(
+                                  bottom: AppSpacing.xl,
                                 ),
-                                for (final t in group.transactions)
-                                  _LedgerRow(
-                                    transaction: t,
-                                    categories: categories,
-                                    onTap: () => _openEdit(t, categories),
-                                  ),
-                              ],
-                            ],
-                          ),
+                                children: [
+                                  for (final group in groups) ...[
+                                    _DayHeader(
+                                      day: group.day,
+                                      netCents: group.netCents,
+                                      now: _now(),
+                                    ),
+                                    for (final t in group.transactions)
+                                      _LedgerRow(
+                                        transaction: t,
+                                        categories: categories,
+                                        onTap: () => _openDetail(t, categories),
+                                      ),
+                                  ],
+                                ],
+                              ),
+                      ),
+                    ],
                   ),
+                  if (_monthOpen) ...[
+                    Positioned.fill(
+                      child: GestureDetector(
+                        key: const Key('ledger_month_scrim'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => setState(() => _monthOpen = false),
+                      ),
+                    ),
+                    Positioned(
+                      left: AppSpacing.analysisPadH,
+                      top: 52,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: MediaQuery.sizeOf(context).height - 120,
+                        ),
+                        child: MonthPopover(
+                          selected: _month,
+                          today: _now(),
+                          onPick: (m) {
+                            ref.read(selectedMonthProvider.notifier).select(m);
+                            setState(() => _monthOpen = false);
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               );
             },
@@ -290,8 +331,10 @@ class _MonthFilterBar extends StatelessWidget {
     required this.canGoForward,
     required this.filter,
     required this.count,
+    required this.open,
     required this.onPrev,
     required this.onNext,
+    required this.onMonthTap,
     required this.onFilter,
   });
 
@@ -299,8 +342,10 @@ class _MonthFilterBar extends StatelessWidget {
   final bool canGoForward;
   final LedgerFilter filter;
   final int count;
+  final bool open;
   final VoidCallback onPrev;
   final VoidCallback onNext;
+  final VoidCallback onMonthTap;
   final ValueChanged<LedgerFilter> onFilter;
 
   @override
@@ -324,16 +369,36 @@ class _MonthFilterBar extends StatelessWidget {
                 tooltip: '上一个月',
               ),
               const SizedBox(width: 6),
-              Text(
-                monthLabel,
-                key: const Key('ledger_month_label'),
-                style: const TextStyle(
-                  fontFamily: AppFont.sansFamily,
-                  fontSize: 15,
-                  height: 20 / 15,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.ink,
-                  fontFeatures: AppFont.tabularFigures,
+              TouchedScale(
+                pressedScale: 0.97,
+                onTap: onMonthTap,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      monthLabel,
+                      key: const Key('ledger_month_label'),
+                      style: const TextStyle(
+                        fontFamily: AppFont.sansFamily,
+                        fontSize: 15,
+                        height: 20 / 15,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.ink,
+                        fontFeatures: AppFont.tabularFigures,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    AnimatedRotation(
+                      turns: open ? 0.5 : 0,
+                      duration: const Duration(milliseconds: 180),
+                      curve: Curves.easeOutCubic,
+                      child: const Icon(
+                        Icons.keyboard_arrow_down,
+                        size: 16,
+                        color: AppColors.inkSecondary,
+                      ),
+                    ),
+                  ],
                 ),
               ),
               const SizedBox(width: 6),
@@ -586,6 +651,21 @@ class _LedgerRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Opens the shared edit sheet for one record (the detail page owns the entry
+/// point; the ledger itself only navigates).
+Future<void> showLedgerEditSheet(
+  BuildContext context, {
+  required Transaction transaction,
+  required List<Category> categories,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    builder: (_) =>
+        _LedgerEditSheet(transaction: transaction, categories: categories),
+  );
 }
 
 /// Bottom sheet for full-field editing plus tombstone deletion.

@@ -9,7 +9,7 @@ import 'tokens.dart';
 /// grid, and a footer that offers "回到本月". Months after today are disabled;
 /// the selected month keeps the gold selection underline. The page owns the
 /// scrim and positions this panel, so the widget is pure content.
-class MonthPopover extends StatelessWidget {
+class MonthPopover extends StatefulWidget {
   const MonthPopover({
     super.key,
     required this.selected,
@@ -25,6 +25,25 @@ class MonthPopover extends StatelessWidget {
 
   /// Called with the first day of the picked month.
   final ValueChanged<DateTime> onPick;
+
+  @override
+  State<MonthPopover> createState() => _MonthPopoverState();
+}
+
+class _MonthPopoverState extends State<MonthPopover> {
+  static const int _minYear = 2000;
+
+  /// Year currently shown by the grid, independent of the selected month so the
+  /// arrows can walk back to any year.
+  late int _year = widget.selected.year;
+
+  @override
+  void didUpdateWidget(covariant MonthPopover oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selected.year != widget.selected.year) {
+      _year = widget.selected.year;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -49,7 +68,8 @@ class MonthPopover extends StatelessWidget {
   }
 
   Widget _panel(BuildContext context) {
-    final year = selected.year;
+    final today = widget.today;
+    final year = _year;
     final isCurrentYear = year == today.year;
     return Semantics(
       label: '选择月份',
@@ -78,7 +98,9 @@ class MonthPopover extends StatelessWidget {
                         child: _cell(
                           month: row * 4 + col + 1,
                           year: year,
-                          current: row * 4 + col + 1 == selected.month,
+                          current:
+                              year == widget.selected.year &&
+                              row * 4 + col + 1 == widget.selected.month,
                           future:
                               isCurrentYear && row * 4 + col + 1 > today.month,
                         ),
@@ -99,7 +121,13 @@ class MonthPopover extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        const _YearArrow(icon: Icons.chevron_left),
+        _YearArrow(
+          key: const Key('month_popover_year_prev'),
+          icon: Icons.chevron_left,
+          onTap: year > _minYear
+              ? () => setState(() => _year = year - 1)
+              : null,
+        ),
         const SizedBox(width: 14),
         Text(
           '$year 年',
@@ -113,7 +141,13 @@ class MonthPopover extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 14),
-        const _YearArrow(icon: Icons.chevron_right),
+        _YearArrow(
+          key: const Key('month_popover_year_next'),
+          icon: Icons.chevron_right,
+          onTap: year < widget.today.year
+              ? () => setState(() => _year = year + 1)
+              : null,
+        ),
       ],
     );
   }
@@ -127,7 +161,7 @@ class MonthPopover extends StatelessWidget {
     return Opacity(
       opacity: future ? 0.3 : 1,
       child: TouchedScale(
-        onTap: future ? null : () => onPick(DateTime(year, month, 1)),
+        onTap: future ? null : () => widget.onPick(DateTime(year, month, 1)),
         pressedScale: 0.96,
         child: SizedBox(
           key: Key('month_popover_cell_$month'),
@@ -174,7 +208,7 @@ class MonthPopover extends StatelessWidget {
       child: Row(
         children: [
           Text(
-            '今天 ${today.month} 月 ${today.day} 日',
+            '今天 ${widget.today.month} 月 ${widget.today.day} 日',
             key: const Key('month_popover_today'),
             style: const TextStyle(
               fontFamily: AppFont.sansFamily,
@@ -185,7 +219,9 @@ class MonthPopover extends StatelessWidget {
           ),
           const Spacer(),
           TouchedScale(
-            onTap: () => onPick(DateTime(today.year, today.month, 1)),
+            onTap: () => widget.onPick(
+              DateTime(widget.today.year, widget.today.month, 1),
+            ),
             pressedScale: 0.96,
             child: const Padding(
               padding: EdgeInsets.symmetric(vertical: 6),
@@ -208,22 +244,28 @@ class MonthPopover extends StatelessWidget {
   }
 }
 
-/// Disabled year stepper: the design keeps the affordance and drops the
-/// capability, because the ledger only navigates within the current year.
+/// Year stepper: walks the month grid back and forward across years.
 class _YearArrow extends StatelessWidget {
-  const _YearArrow({required this.icon});
+  const _YearArrow({super.key, required this.icon, this.onTap});
 
   final IconData icon;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 32,
-      height: 32,
-      child: Icon(
-        icon,
-        size: 20,
-        color: AppColors.inkSecondary.withValues(alpha: 0.35),
+    return TouchedScale(
+      onTap: onTap,
+      pressedScale: 0.94,
+      child: SizedBox(
+        width: 32,
+        height: 32,
+        child: Icon(
+          icon,
+          size: 20,
+          color: onTap == null
+              ? AppColors.inkSecondary.withValues(alpha: 0.35)
+              : AppColors.inkSecondary,
+        ),
       ),
     );
   }

@@ -909,7 +909,7 @@ class _AddAssetSheetState extends ConsumerState<_AddAssetSheet> {
               ),
               _field(
                 label: '名称',
-                hint: '富士 X100VI',
+                hint: '相机',
                 controller: _nameController,
               ),
               _field(

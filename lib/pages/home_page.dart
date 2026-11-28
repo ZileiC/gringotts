@@ -8,6 +8,8 @@ import '../domain/models.dart';
 import '../services/budget_engine.dart';
 import '../services/savings_plan.dart';
 import '../services/statistics_service.dart';
+import '../ui/ledger_pill.dart';
+import '../ui/ledger_row.dart';
 import '../ui/money_format.dart';
 import '../ui/month_popover.dart';
 import '../ui/motion.dart';
@@ -337,7 +339,11 @@ class _TopBar extends StatelessWidget {
             ),
           ),
           const Spacer(),
-          _RecordPill(onTap: onRecord),
+          LedgerPill(
+            pillKey: const Key('home_record_key'),
+            label: '记一笔',
+            onTap: onRecord,
+          ),
           const SizedBox(width: AppSpacing.s),
           TouchedScale(
             onTap: onBudget,
@@ -358,46 +364,6 @@ class _TopBar extends StatelessWidget {
 
 /// 记一笔: a hairline pill with a gold plus. The record entry belongs to the
 /// analysis page only (DESIGN_MAIN section 8.2), so no other tab renders it.
-class _RecordPill extends StatelessWidget {
-  const _RecordPill({required this.onTap});
-
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return TouchedScale(
-      onTap: onTap,
-      pressedScale: 0.97,
-      pressDuration: AppMotion.pressFast,
-      child: Container(
-        key: const Key('home_record_key'),
-        height: AppSpacing.analysisRecordHeight,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(AppRadius.recordPill),
-          border: Border.all(color: AppColors.hairline),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: const [
-            Text(
-              '记一笔',
-              style: TextStyle(
-                fontFamily: AppFont.sansFamily,
-                fontSize: 14,
-                height: 20 / 14,
-                fontWeight: FontWeight.w500,
-                color: AppColors.ink,
-              ),
-            ),
-            SizedBox(width: 6),
-            Icon(Icons.add, size: 16, color: AppColors.goldAccent),
-          ],
-        ),
-      ),
-    );
-  }
-}
 
 /// The scrollable page body. All data arrives from the page; nothing here
 /// watches the database except the category names for today's legend.
@@ -541,18 +507,24 @@ class _HeroLive extends StatelessWidget {
         const SizedBox(height: AppSpacing.analysisLedgerGap),
         const Divider(height: 1, thickness: 1, color: AppColors.hairline),
         const SizedBox(height: AppSpacing.analysisLedgerPadTop),
-        _LedgerRow(
+        LedgerRow(
           items: [
-            (label: '今日已花', value: MoneyFormat.yuan(snapshot.todaySpentCents)),
+            (
+              label: '今日已花',
+              value: MoneyFormat.yuan(snapshot.todaySpentCents),
+              danger: false,
+            ),
             (
               label: '基准/天',
               value: MoneyFormat.yuan(snapshot.fixedDailyCents ?? 0),
+              danger: false,
             ),
             (
               label: '剩余',
               value: MoneyFormat.signed(snapshot.remainingCents ?? 0),
+              danger: (snapshot.remainingCents ?? 0) < 0,
             ),
-            (label: '还剩', value: '${snapshot.remainingDays} 天'),
+            (label: '还剩', value: '${snapshot.remainingDays} 天', danger: false),
           ],
         ),
       ],
@@ -584,14 +556,27 @@ class _HeroHistory extends StatelessWidget {
         const SizedBox(height: AppSpacing.analysisLedgerGap),
         const Divider(height: 1, thickness: 1, color: AppColors.hairline),
         const SizedBox(height: AppSpacing.analysisLedgerPadTop),
-        _LedgerRow(
+        LedgerRow(
           items: [
-            (label: '保底收入', value: MoneyFormat.yuan(budget.incomeCents)),
-            (label: '临时收入', value: MoneyFormat.yuan(snapshot.tempIncomeCents)),
-            (label: '计划存款', value: MoneyFormat.yuan(budget.savingsTargetCents)),
+            (
+              label: '保底收入',
+              value: MoneyFormat.yuan(budget.incomeCents),
+              danger: false,
+            ),
+            (
+              label: '临时收入',
+              value: MoneyFormat.yuan(snapshot.tempIncomeCents),
+              danger: false,
+            ),
+            (
+              label: '计划存款',
+              value: MoneyFormat.yuan(budget.savingsTargetCents),
+              danger: false,
+            ),
             (
               label: '结余',
               value: MoneyFormat.signed(snapshot.remainingCents ?? 0),
+              danger: (snapshot.remainingCents ?? 0) < 0,
             ),
           ],
         ),
@@ -627,45 +612,6 @@ Widget _heroNumber(int cents, {bool over = false}) {
             child: text,
           ),
   );
-}
-
-/// One record of the hero ledger: label above value, four to a row.
-typedef _LedgerItem = ({String label, String value});
-
-class _LedgerRow extends StatelessWidget {
-  const _LedgerRow({required this.items});
-
-  final List<_LedgerItem> items;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (var i = 0; i < items.length; i++) ...[
-          if (i > 0) const SizedBox(width: AppSpacing.s),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(items[i].label, maxLines: 1, style: _Text.ledgerLabel),
-                const SizedBox(height: 3),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    items[i].value,
-                    maxLines: 1,
-                    style: _Text.ledgerValue,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ],
-    );
-  }
 }
 
 /// Month spend against the budget, the day ruler, and the month's balance.
@@ -1196,24 +1142,6 @@ abstract final class _Text {
     fontWeight: FontWeight.w500,
     letterSpacing: 0.2,
     color: AppColors.inkSecondary,
-  );
-
-  static const TextStyle ledgerLabel = TextStyle(
-    fontFamily: AppFont.sansFamily,
-    fontSize: AppFont.ledgerLabel,
-    height: 14 / 11,
-    fontWeight: FontWeight.w500,
-    letterSpacing: 0.2,
-    color: AppColors.inkSecondary,
-  );
-
-  static const TextStyle ledgerValue = TextStyle(
-    fontFamily: AppFont.sansFamily,
-    fontSize: AppFont.ledgerValue,
-    height: 18 / 13,
-    fontWeight: FontWeight.w500,
-    color: AppColors.ink,
-    fontFeatures: AppFont.tabularFigures,
   );
 
   static const TextStyle smallLine = TextStyle(

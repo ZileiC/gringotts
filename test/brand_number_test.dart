@@ -70,10 +70,10 @@ void main() {
     // DESIGN_MAIN section 7: the two text moments share this one definition.
     expect(AppGradient.goldText.colors,
         <Color>[AppColors.goldAccent, AppColors.goldDeep]);
-    expect(AppFont.brandNumber, 48,
-        reason: 'the assets net value keeps the 48pt brand size');
-    expect(AppFont.heroNumber, 64,
-        reason: 'the ledger hero is the larger of the two brand numbers');
+    expect(AppFont.brandNumber, 64,
+        reason: 'the assets net value keeps the 64pt brand size');
+    expect(AppFont.heroNumber, AppFont.brandNumber,
+        reason: 'the hero and the net value are one spec');
   });
 
   testWidgets('home hero and assets net value share one brand-number spec',

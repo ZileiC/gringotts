@@ -114,13 +114,11 @@ void main() {
     // ignore: avoid_print
     print('ASSET_CREATED photo=${created.photoPath ?? 'none'}');
 
-    // 5. Sell flow -> realized section frame.
-    final tile = find.ancestor(
-      of: find.text('测试相机'),
-      matching: find.byType(Card),
-    ).first;
-    await tester.tap(find.descendant(of: tile, matching: find.text('卖出')));
+    // 5. Sell flow -> realized section frame. The list row is a navigation
+    // target now (UI rework P0); the actions live on the detail page.
+    await tester.tap(find.text('测试相机').first);
     await tester.pumpAndSettle();
+    await tester.tap(find.text('卖出'));
     await tester.pumpAndSettle();
     expect(find.text('卖出 测试相机'), findsOneWidget);
     await tester.enterText(

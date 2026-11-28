@@ -309,10 +309,11 @@ abstract final class AppFont {
   /// Keypad amount display (speed-entry home).
   static const double display = 56;
 
-  /// The brand serif number: the two gold-gradient amounts (home hero live
-  /// allowance + assets net value, DESIGN_MAIN.md section 6/7). Identical in
-  /// both places by construction - brand_number_test locks the pair.
-  static const double brandNumber = 48;
+  /// The brand serif number: both gold-gradient amounts (home hero live
+  /// allowance + assets net value) share this one size. The UI rework moved
+  /// the pair from 48 to 64 so the ledger pages lead with the same figure;
+  /// brand_number_test locks it.
+  static const double brandNumber = 64;
 
   /// H3 level.
   static const double h3 = 38;
@@ -349,8 +350,8 @@ abstract final class AppFont {
   static const String numberFamily = 'PlayfairDisplay';
 
   // Analysis page (B ledger layout, UI rework P0).
-  /// Hero allowance number: Playfair 600 / 64.
-  static const double heroNumber = 64;
+  /// Hero allowance number: the same brand size as the assets net value.
+  static const double heroNumber = brandNumber;
   static const double heroLine = 66;
 
   /// The small label above the hero number.

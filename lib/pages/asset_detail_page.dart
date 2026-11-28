@@ -12,6 +12,8 @@ import '../data/repositories/repositories.dart';
 import '../domain/models.dart';
 import '../services/cpd_calculator.dart';
 import '../services/photo_service.dart';
+import '../ui/ledger_row.dart';
+import '../ui/money_format.dart';
 import '../ui/motion.dart';
 import '../ui/tokens.dart';
 
@@ -111,21 +113,68 @@ class _AssetDetailPageState extends ConsumerState<AssetDetailPage> {
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('卖出 ${asset.name}'),
+        backgroundColor: AppColors.overlay,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadius.l),
+          side: const BorderSide(color: AppColors.hairline),
+        ),
+        title: Text(
+          '卖出 ${asset.name}',
+          style: const TextStyle(
+            fontFamily: AppFont.serifFamily,
+            fontSize: AppFont.sectionTitle,
+            fontWeight: FontWeight.w500,
+            color: AppColors.ink,
+          ),
+        ),
         content: TextField(
           controller: controller,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(
+          style: const TextStyle(
+            fontFamily: AppFont.sansFamily,
+            fontSize: 17,
+            height: 24 / 17,
+            color: AppColors.ink,
+          ),
+          cursorColor: AppColors.goldAccent,
+          decoration: InputDecoration(
             labelText: '卖出价（元）',
+            labelStyle: const TextStyle(
+              fontFamily: AppFont.sansFamily,
+              fontSize: 12,
+              color: AppColors.inkSecondary,
+            ),
             hintText: '如 6800 或 6800.50',
+            hintStyle: const TextStyle(
+              fontFamily: AppFont.sansFamily,
+              fontSize: 17,
+              color: Color(0xFF5C5546),
+            ),
+            filled: false,
+            border: const UnderlineInputBorder(
+              borderSide: BorderSide(color: AppColors.hairline),
+            ),
+            enabledBorder: const UnderlineInputBorder(
+              borderSide: BorderSide(color: AppColors.hairline),
+            ),
+            focusedBorder: const UnderlineInputBorder(
+              borderSide: BorderSide(color: AppColors.goldLine),
+            ),
           ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.inkSecondary,
+              textStyle: const TextStyle(
+                fontFamily: AppFont.sansFamily,
+                fontSize: 13,
+              ),
+            ),
             child: const Text('取消'),
           ),
-          FilledButton(
+          OutlinedButton(
             onPressed: () {
               final yuan = double.tryParse(controller.text.trim());
               if (yuan == null || yuan < 0) return;
@@ -136,6 +185,17 @@ class _AssetDetailPageState extends ConsumerState<AssetDetailPage> {
               );
               Navigator.of(dialogContext).pop();
             },
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.goldAccent,
+              side: const BorderSide(color: AppColors.goldLine),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadius.recordPill),
+              ),
+              textStyle: const TextStyle(
+                fontFamily: AppFont.sansFamily,
+                fontSize: 13,
+              ),
+            ),
             child: const Text('确认卖出'),
           ),
         ],
@@ -162,10 +222,6 @@ class _DetailBody extends StatelessWidget {
   final VoidCallback onSell;
   final VoidCallback onRetire;
   final VoidCallback onDelete;
-
-  String _yuan(int cents) => cents % 100 == 0
-      ? '¥${cents ~/ 100}'
-      : '¥${(cents / 100).toStringAsFixed(2)}';
 
   String _categoryLabel(AssetCategory category) {
     switch (category) {
@@ -202,139 +258,110 @@ class _DetailBody extends StatelessWidget {
       soldAt: asset.soldAt,
     );
     final cpd = CpdCalculator.cpdForAsset(asset);
-    final cpdYuan = cpd % 100 == 0
-        ? (cpd ~/ 100).toString()
-        : (cpd / 100).toStringAsFixed(1);
-    final progress = (days / 365).clamp(0.0, 1.0);
 
     final Widget dataArea = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Text(asset.name, style: _Text.name),
+        const SizedBox(height: 6),
+        Text(
+          '${_categoryLabel(asset.category)} · ${_statusLabel(asset.status)} · '
+          '购买 ${_formatDate(asset.purchasedAt)}',
+          style: _Text.meta,
+        ),
+        const SizedBox(height: 22),
+        const Divider(height: 1, thickness: 1, color: AppColors.hairline),
+        const SizedBox(height: 16),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Expanded(
-              child: Text(
-                asset.name,
-                style: theme.textTheme.displaySmall,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('价值', style: _Text.figLabel),
+                  const SizedBox(height: 4),
+                  Text(MoneyFormat.yuan(asset.valueCents), style: _Text.figValue),
+                ],
               ),
             ),
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.m,
-                vertical: AppSpacing.xs,
-              ),
-              decoration: BoxDecoration(
-                color: AppColors.goldContainer,
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-              ),
-              child: Text(
-                _statusLabel(asset.status),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppColors.onGoldContainer,
-                ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('日成本', style: _Text.figLabel),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${MoneyFormat.yuan(cpd)}/天',
+                    style: _Text.figValue.copyWith(color: AppColors.goldAccent),
+                  ),
+                ],
               ),
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.xs),
-        Text(_categoryLabel(asset.category),
-            style: theme.textTheme.bodySmall),
-        const SizedBox(height: AppSpacing.m),
-        Wrap(
-          spacing: AppSpacing.s,
-          runSpacing: AppSpacing.xs,
-          children: [
-            _DataRow('价值 ${_yuan(asset.valueCents)}'),
-            _DataRow(
-              '购买 ${asset.purchasedAt.year}-${asset.purchasedAt.month.toString().padLeft(2, '0')}-${asset.purchasedAt.day.toString().padLeft(2, '0')}',
+        const SizedBox(height: 18),
+        const Divider(height: 1, thickness: 1, color: AppColors.hairline),
+        const SizedBox(height: 14),
+        LedgerRow(
+          items: [
+            (
+              label: '购买日期',
+              value: _formatDate(asset.purchasedAt),
+              danger: false,
             ),
-            _DataRow('持有 $days 天'),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.m),
-        Row(
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.m,
-                vertical: AppSpacing.xs,
-              ),
-              decoration: BoxDecoration(
-                color: AppColors.goldContainer,
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-              ),
-              child: Text(
-                '¥$cpdYuan/天',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppColors.onGoldContainer,
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.m),
-            Expanded(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(AppRadius.pill),
-                child: LinearProgressIndicator(
-                  value: progress,
-                  minHeight: 6,
-                  backgroundColor: AppColors.hairline,
-                  valueColor:
-                      const AlwaysStoppedAnimation<Color>(AppColors.goldAccent),
-                ),
-              ),
-            ),
+            (label: '持有', value: '$days 天', danger: false),
           ],
         ),
         if (asset.status == AssetStatus.sold) ...[
-          const SizedBox(height: AppSpacing.m),
+          const SizedBox(height: 28),
           _SoldReview(asset: asset),
         ],
-        const SizedBox(height: AppSpacing.l),
+        const SizedBox(height: 32),
+        SizedBox(
+          width: double.infinity,
+          height: 48,
+          child: OutlinedButton(
+            key: const Key('detail_sell_button'),
+            onPressed: asset.status == AssetStatus.sold ? null : onSell,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.goldAccent,
+              disabledForegroundColor: AppColors.inkSecondary,
+              side: const BorderSide(color: AppColors.goldLine),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(AppRadius.recordPill),
+              ),
+              textStyle: const TextStyle(
+                fontFamily: AppFont.sansFamily,
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            child: Text(asset.status == AssetStatus.sold ? '已卖出' : '卖出'),
+          ),
+        ),
+        const SizedBox(height: 16),
         Row(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Expanded(
-              child: OutlinedButton(
-                key: const Key('detail_edit_button'),
-                onPressed: onEdit,
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: AppColors.hairline),
-                  foregroundColor: AppColors.ink,
-                ),
-                child: const Text('编辑'),
-              ),
+            _ActionLink(
+              '编辑',
+              key: const Key('detail_edit_button'),
+              onPressed: onEdit,
             ),
-            const SizedBox(width: AppSpacing.s),
-            Expanded(
-              child: OutlinedButton(
-                onPressed: onSell,
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: AppColors.goldAccent),
-                  foregroundColor: AppColors.goldAccent,
-                ),
-                child: Text(asset.status == AssetStatus.sold ? '已卖出' : '卖出'),
-              ),
+            const Text(' · ', style: TextStyle(color: AppColors.hairline)),
+            _ActionLink(
+              '退役',
+              key: const Key('detail_retire_button'),
+              onPressed: asset.status == AssetStatus.inService ? onRetire : null,
             ),
-            const SizedBox(width: AppSpacing.s),
-            Expanded(
-              child: OutlinedButton(
-                onPressed: onRetire,
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: AppColors.hairline),
-                  foregroundColor: AppColors.inkSecondary,
-                ),
-                child: const Text('退役'),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.s),
-            Expanded(
-              child: OutlinedButton(
-                onPressed: onDelete,
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: AppColors.semanticExpense),
-                  foregroundColor: AppColors.semanticExpense,
-                ),
-                child: const Text('删除'),
-              ),
+            const Text(' · ', style: TextStyle(color: AppColors.hairline)),
+            _ActionLink(
+              '删除',
+              key: const Key('detail_delete_button'),
+              danger: true,
+              onPressed: onDelete,
             ),
           ],
         ),
@@ -378,7 +405,7 @@ class _DetailBody extends StatelessWidget {
         ),
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.m),
+            padding: const EdgeInsets.fromLTRB(24, 22, 24, 24),
             child: StaggerIn(children: [dataArea]),
           ),
         ),
@@ -447,38 +474,42 @@ class _HeroWall extends StatelessWidget {
   }
 }
 
-/// One key-value chip in the data area.
-class _DataRow extends StatelessWidget {
-  const _DataRow(this.text);
+/// Text link action in the detail action row.
+class _ActionLink extends StatelessWidget {
+  const _ActionLink(
+    this.label, {
+    super.key,
+    required this.onPressed,
+    this.danger = false,
+  });
 
-  final String text;
+  final String label;
+  final VoidCallback? onPressed;
+  final bool danger;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: AppSpacing.m,
-        vertical: AppSpacing.xs,
+    final color = danger ? AppColors.semanticExpense : AppColors.inkSecondary;
+    return TextButton(
+      key: key,
+      onPressed: onPressed,
+      style: TextButton.styleFrom(
+        minimumSize: Size.zero,
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: color,
+        textStyle: const TextStyle(
+          fontFamily: AppFont.sansFamily,
+          fontSize: 13,
+          height: 19 / 13,
+        ),
       ),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppRadius.pill),
-        border: Border.all(color: AppColors.hairline),
-      ),
-      child: Text(
-        text,
-        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: AppColors.ink,
-              fontFeatures: AppFont.tabularFigures,
-            ),
-      ),
+      child: Text(label),
     );
   }
 }
 
-/// Realization review for sold assets.
-///
-/// Net cost/day = (buy - sell) / held days. This is the D1 ruling口径.
+/// Realization review for sold assets (UI rework: stacked, not a card).
 class _SoldReview extends StatelessWidget {
   const _SoldReview({required this.asset});
 
@@ -486,40 +517,100 @@ class _SoldReview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final profit = CpdCalculator.realizedProfitCents(asset);
     final retention = CpdCalculator.retentionPermille(asset);
     final netCost = CpdCalculator.netCostCentsForAsset(asset);
+    final profitText = profit >= 0
+        ? '+${MoneyFormat.yuan(profit)}'
+        : MoneyFormat.signed(profit);
 
-    String yuan(int cents) => cents % 100 == 0
-        ? '¥${cents ~/ 100}'
-        : '¥${(cents / 100).toStringAsFixed(2)}';
-
-    return Container(
-      padding: const EdgeInsets.all(AppSpacing.m),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(AppRadius.m),
-        border: Border.all(color: AppColors.hairline),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('变现复盘', style: theme.textTheme.titleMedium),
-          const SizedBox(height: AppSpacing.xs),
-          Text(
-            '买入 ${yuan(asset.valueCents)} → 卖出 ${yuan(asset.soldPriceCents ?? 0)}'
-            ' · 差价 ${profit >= 0 ? '+' : ''}${yuan(profit)}'
-            ' · 保值率 ${(retention / 10).toStringAsFixed(1)}%'
-            ' · 净成本 ${yuan(netCost)}/天',
-            style: theme.textTheme.bodySmall?.copyWith(
-              fontFeatures: AppFont.tabularFigures,
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('变现复盘', style: _Text.sectionTitle),
+        const SizedBox(height: 10),
+        const Divider(height: 1, thickness: 1, color: AppColors.hairline),
+        const SizedBox(height: 12),
+        Text(
+          '买入 ${MoneyFormat.yuan(asset.valueCents)} → '
+          '卖出 ${MoneyFormat.yuan(asset.soldPriceCents ?? 0)}',
+          style: _Text.meta,
+        ),
+        const SizedBox(height: 10),
+        Text(
+          profitText,
+          style: TextStyle(
+            fontFamily: AppFont.sansFamily,
+            fontSize: 24,
+            height: 28 / 24,
+            fontWeight: FontWeight.w600,
+            color: profit >= 0
+                ? AppColors.semanticIncome
+                : AppColors.semanticExpense,
+            fontFeatures: AppFont.tabularFigures,
           ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          '保值率 ${(retention / 10).toStringAsFixed(1)}% · '
+          '净成本 ${MoneyFormat.yuan(netCost)}/天',
+          style: _Text.meta,
+        ),
+      ],
     );
   }
+}
+
+String _formatDate(DateTime date) =>
+    '${date.year}-'
+    '${date.month.toString().padLeft(2, '0')}-'
+    '${date.day.toString().padLeft(2, '0')}';
+
+/// Text styles for the detail page (UI rework).
+abstract final class _Text {
+  static const TextStyle name = TextStyle(
+    fontFamily: AppFont.serifFamily,
+    fontSize: AppFont.sectionTitle,
+    height: AppFont.sectionTitleLine / AppFont.sectionTitle,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0.2,
+    color: AppColors.ink,
+  );
+
+  static const TextStyle sectionTitle = TextStyle(
+    fontFamily: AppFont.serifFamily,
+    fontSize: AppFont.sectionTitle,
+    height: AppFont.sectionTitleLine / AppFont.sectionTitle,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0.2,
+    color: AppColors.ink,
+  );
+
+  static const TextStyle meta = TextStyle(
+    fontFamily: AppFont.sansFamily,
+    fontSize: AppFont.smallLine,
+    height: 16 / 12,
+    color: AppColors.inkSecondary,
+    fontFeatures: AppFont.tabularFigures,
+  );
+
+  static const TextStyle figLabel = TextStyle(
+    fontFamily: AppFont.sansFamily,
+    fontSize: AppFont.smallLine,
+    height: 16 / 12,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0.2,
+    color: AppColors.inkSecondary,
+  );
+
+  static const TextStyle figValue = TextStyle(
+    fontFamily: AppFont.sansFamily,
+    fontSize: 24,
+    height: 28 / 24,
+    fontWeight: FontWeight.w600,
+    color: AppColors.ink,
+    fontFeatures: AppFont.tabularFigures,
+  );
 }
 
 /// Edit sheet (T-09D): name / value / category / purchase date + photos.

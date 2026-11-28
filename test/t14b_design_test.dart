@@ -437,7 +437,6 @@ void main() {
           'pages/assets_page.dart',
           'pages/home_page.dart',
           'pages/quick_entry_page.dart',
-          'ui/splash.dart',
         },
         reason: 'Playfair is reserved for the brand moments');
     // No serif on the analysis page outside that one brand number: the serif

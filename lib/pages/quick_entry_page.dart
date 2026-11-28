@@ -95,31 +95,29 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
       _lunchHintVisible = false;
       return;
     }
-    _lunchHintVisible = LunchPattern.matches(
-      now: _now(),
-      amountCents: amount,
-    );
+    _lunchHintVisible = LunchPattern.matches(now: _now(), amountCents: amount);
   }
 
   /// Effective category for the current inputs (see [QuickEntryDefaults]).
-  String? _effectiveCategoryId(
-    List<Transaction> transactions,
-    DateTime now,
-  ) {
+  String? _effectiveCategoryId(List<Transaction> transactions, DateTime now) {
     final history = _historyEntries(transactions);
     final trimmedName = _name.trim();
     final nameSuggestion = trimmedName.isEmpty
         ? null
         : SmartParser.parse(trimmedName, history: history).categoryId;
     final ranked = HighFrequencyCategories.ranked(
-      transactions.map((t) => (categoryId: t.categoryId, occurredAt: t.occurredAt)),
+      transactions.map(
+        (t) => (categoryId: t.categoryId, occurredAt: t.occurredAt),
+      ),
       now: now,
     );
     return QuickEntryDefaults.resolve(
       explicitId: _manualCategoryId,
       nameSuggestionId: nameSuggestion,
       // Income mode carries no time-of-day prefill (management addendum).
-      timeDefaultId: _isIncome ? null : TimeOfDayDefaults.defaultCategoryId(now),
+      timeDefaultId: _isIncome
+          ? null
+          : TimeOfDayDefaults.defaultCategoryId(now),
       topFrequencyId: ranked.isEmpty ? null : ranked.first,
     );
   }
@@ -255,6 +253,7 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
                 const SizedBox(height: AppSpacing.s),
                 _AmountRow(
                   input: _input,
+                  isIncome: _isIncome,
                   showClear: _showClear,
                   onClear: _clearAmount,
                 ),
@@ -271,15 +270,14 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
                 _CategoryGrid(
                   categories: categories,
                   selectedId: effectiveId,
-                  onSelected: (id) =>
-                      setState(() => _manualCategoryId = id),
+                  onSelected: (id) => setState(() => _manualCategoryId = id),
                 ),
                 if (_lunchHintVisible)
                   Padding(
                     padding: const EdgeInsets.only(top: AppSpacing.s),
                     child: _LunchHint(
-                      onConfirm: () => setState(
-                          () => _manualCategoryId = categoryIdDining),
+                      onConfirm: () =>
+                          setState(() => _manualCategoryId = categoryIdDining),
                     ),
                   ),
                 const SizedBox(height: AppSpacing.keypadVertMargin),
@@ -333,10 +331,7 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
       _clearAmount();
     } else if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
-      _confirm(_effectiveCategoryId(
-        const <Transaction>[],
-        _now(),
-      ));
+      _confirm(_effectiveCategoryId(const <Transaction>[], _now()));
     }
   }
 }
@@ -350,34 +345,98 @@ class _TopBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        AppSpacing.s, 15, AppSpacing.m, 11,
+    return SizedBox(
+      height: AppSpacing.analysisTopBar,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.analysisPadH,
+        ),
+        child: Row(
+          children: [
+            GestureDetector(
+              key: const Key('quick_back'),
+              onTap: () => Navigator.of(context).maybePop(),
+              behavior: HitTestBehavior.opaque,
+              child: const SizedBox(
+                width: 36,
+                height: 44,
+                child: Icon(Icons.arrow_back, size: 18, color: AppColors.ink),
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Text(
+              '记一笔',
+              style: TextStyle(
+                fontFamily: AppFont.sansFamily,
+                fontSize: 15,
+                height: 20 / 15,
+                fontWeight: FontWeight.w500,
+                color: AppColors.ink,
+              ),
+            ),
+            const Spacer(),
+            // T-12c: assets/stats are peer tabs now and the review page is gone,
+            // so the top bar keeps only the expense/income switch.
+            _ModePill(isIncome: isIncome, onChanged: onModeChanged),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Expense / income segmented pill: one hairline track, gold for the active
+/// half, in the analysis-page language.
+class _ModePill extends StatelessWidget {
+  const _ModePill({required this.isIncome, required this.onChanged});
+
+  final bool isIncome;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 34,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadius.recordPill),
+        border: Border.all(color: AppColors.hairline),
       ),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          IconButton(
-            key: const Key('quick_back'),
-            onPressed: () => Navigator.of(context).maybePop(),
-            icon: const Icon(Icons.arrow_back),
-            tooltip: '返回',
-          ),
-          Text('记一笔', style: Theme.of(context).textTheme.titleLarge),
-          const Spacer(),
-          // T-12c: assets/stats are peer tabs now and the review page is gone,
-          // so the top bar keeps only the expense/income switch.
-          SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment(value: false, label: Text('支出')),
-              ButtonSegment(value: true, label: Text('收入')),
-            ],
-            selected: {isIncome},
-            onSelectionChanged: (selection) => onModeChanged(selection.first),
-            style: const ButtonStyle(
-              visualDensity: VisualDensity.compact,
-            ),
-          ),
+          _half(label: '支出', on: !isIncome, onTap: () => onChanged(false)),
+          _half(label: '收入', on: isIncome, onTap: () => onChanged(true)),
         ],
+      ),
+    );
+  }
+
+  Widget _half({
+    required String label,
+    required bool on,
+    required VoidCallback onTap,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        height: 34,
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        decoration: BoxDecoration(
+          color: on ? AppColors.goldContainer : Colors.transparent,
+          borderRadius: BorderRadius.circular(AppRadius.recordPill),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontFamily: AppFont.sansFamily,
+            fontSize: 13,
+            height: 18 / 13,
+            fontWeight: on ? FontWeight.w500 : FontWeight.w400,
+            color: on ? AppColors.goldAccent : AppColors.inkSecondary,
+          ),
+        ),
       ),
     );
   }
@@ -392,20 +451,30 @@ class _NameField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: AppSpacing.entryNameHeight,
+    return Container(
+      padding: const EdgeInsets.only(top: 14, bottom: 12),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.hairline)),
+      ),
       child: TextField(
         key: const Key('entry_name'),
         controller: controller,
         onChanged: onChanged,
         textInputAction: TextInputAction.done,
-        style: Theme.of(context).textTheme.bodyLarge,
-        decoration: const InputDecoration(
-          hintText: '项目名称 · 如 瑞幸咖啡',
-          isDense: true,
-          contentPadding: EdgeInsets.symmetric(
-            horizontal: AppSpacing.m,
-            vertical: AppSpacing.s,
+        cursorColor: AppColors.goldAccent,
+        style: const TextStyle(
+          fontFamily: AppFont.sansFamily,
+          fontSize: 15,
+          height: 22 / 15,
+          color: AppColors.ink,
+        ),
+        decoration: const InputDecoration.collapsed(
+          hintText: '项目名',
+          hintStyle: TextStyle(
+            fontFamily: AppFont.sansFamily,
+            fontSize: 15,
+            height: 22 / 15,
+            color: AppColors.inkSecondary,
           ),
         ),
       ),
@@ -417,43 +486,76 @@ class _NameField extends StatelessWidget {
 class _AmountRow extends StatelessWidget {
   const _AmountRow({
     required this.input,
+    required this.isIncome,
     required this.showClear,
     required this.onClear,
   });
 
   final String input;
+  final bool isIncome;
   final bool showClear;
   final VoidCallback onClear;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
+    final text = Text(
+      '¥ ${input.isEmpty ? '0' : input}',
+      maxLines: 1,
+      style: const TextStyle(
+        fontFamily: 'PlayfairDisplay',
+        fontWeight: FontWeight.w600,
+        fontSize: AppFont.amountEntry,
+        color: AppColors.ink,
+        fontFeatures: AppFont.tabularFigures,
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: Text(
-            '¥ ${input.isEmpty ? '0' : input}',
-            style: const TextStyle(
-              fontFamily: 'PlayfairDisplay',
-              fontWeight: FontWeight.w600,
-              fontSize: AppFont.amountEntry,
-              color: AppColors.ink,
-              fontFeatures: AppFont.tabularFigures,
-            ),
+        Text(
+          isIncome ? '收入金额' : '支出金额',
+          style: const TextStyle(
+            fontFamily: AppFont.sansFamily,
+            fontSize: AppFont.smallLine,
+            height: 16 / 12,
+            color: AppColors.inkSecondary,
           ),
         ),
-        if (showClear)
-          TextButton(
-            key: const Key('entry_clear'),
-            onPressed: onClear,
-            child: Text(
-              '清空',
-              style: TextStyle(
-                fontSize: AppFont.caption,
-                color: AppColors.inkSecondary,
+        const SizedBox(height: 4),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: ShaderMask(
+                  shaderCallback: (bounds) =>
+                      AppGradient.goldText.createShader(bounds),
+                  child: text,
+                ),
               ),
             ),
-          ),
+            if (showClear)
+              TextButton(
+                key: const Key('entry_clear'),
+                onPressed: onClear,
+                style: TextButton.styleFrom(
+                  minimumSize: Size.zero,
+                  padding: const EdgeInsets.fromLTRB(10, 6, 0, 6),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  foregroundColor: AppColors.inkSecondary,
+                ),
+                child: const Text(
+                  '清空',
+                  style: TextStyle(
+                    fontFamily: AppFont.sansFamily,
+                    fontSize: AppFont.smallLine,
+                  ),
+                ),
+              ),
+          ],
+        ),
       ],
     );
   }
@@ -494,9 +596,7 @@ class _BudgetLinkRow extends StatelessWidget {
     );
     if (after == null) return const SizedBox.shrink();
     return Container(
-      padding: const EdgeInsets.symmetric(
-        vertical: AppSpacing.linkRowPadding,
-      ),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.linkRowPadding),
       decoration: const BoxDecoration(
         border: Border(
           top: BorderSide(color: AppColors.hairline),
@@ -510,9 +610,7 @@ class _BudgetLinkRow extends StatelessWidget {
             color: AppColors.inkSecondary,
           ),
           children: [
-            TextSpan(
-              text: after < 0 ? '记这笔后，今天已超 ' : '记这笔后，今天还能花 ',
-            ),
+            TextSpan(text: after < 0 ? '记这笔后，今天已超 ' : '记这笔后，今天还能花 '),
             TextSpan(
               text: '\u00a5${_money(after < 0 ? -after : after)}',
               style: TextStyle(
@@ -563,8 +661,7 @@ class _CategoryGrid extends StatelessWidget {
                     seed: _seedCategories[row * 3 + col],
                     categories: categories,
                     selected: selectedId == _seedCategories[row * 3 + col].id,
-                    onTap: () =>
-                        onSelected(_seedCategories[row * 3 + col].id),
+                    onTap: () => onSelected(_seedCategories[row * 3 + col].id),
                   ),
                 ),
               ],
@@ -705,11 +802,11 @@ class _KeyButton extends StatelessWidget {
         key: Key('key_$value'),
         height: 56,
         decoration: BoxDecoration(
-          color: _isDigit ? AppColors.elevated : Colors.transparent,
+          color: Colors.transparent,
           borderRadius: BorderRadius.circular(AppRadius.key),
-          border: _isDigit
-              ? null
-              : Border.all(color: AppColors.hairline),
+          border: Border.all(
+            color: _isDigit ? AppColors.hairline : Colors.transparent,
+          ),
         ),
         child: Center(
           child: Text(
@@ -744,7 +841,10 @@ class _ConfirmBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
-        AppSpacing.entryPagePadH, 0, AppSpacing.entryPagePadH, AppSpacing.s,
+        AppSpacing.entryPagePadH,
+        0,
+        AppSpacing.entryPagePadH,
+        AppSpacing.s,
       ),
       child: SizedBox(
         key: const Key('confirm_cta'),
@@ -786,18 +886,28 @@ class _LunchHint extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      color: Theme.of(context).colorScheme.secondaryContainer,
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.goldContainer,
+        borderRadius: BorderRadius.circular(AppRadius.recordPill),
+        border: Border.all(color: AppColors.goldLine),
+      ),
       child: Padding(
         padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.m, vertical: AppSpacing.xs,
+          horizontal: AppSpacing.m,
+          vertical: AppSpacing.xs,
         ),
         child: Row(
           children: [
             Expanded(
               child: Text(
                 '这是午餐吗？',
-                style: Theme.of(context).textTheme.bodyMedium,
+                style: const TextStyle(
+                  fontFamily: AppFont.sansFamily,
+                  fontSize: AppFont.smallLine,
+                  height: 16 / 12,
+                  color: AppColors.ink,
+                ),
               ),
             ),
             TextButton(onPressed: onConfirm, child: const Text('是')),

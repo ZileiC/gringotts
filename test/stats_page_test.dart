@@ -79,9 +79,29 @@ void main() {
     }
   }
 
+  testWidgets('tapping beside the donut clears the selection, never crashes', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1200, 4800);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
+    await seed(expenseCents: 500000);
+    await pumpStats(tester);
+
+    final chart = find.byType(PieChart);
+    expect(chart, findsOneWidget);
+    // A point in the widget's corner is outside the ring: fl_chart reports
+    // index -1 there, which used to index slices[-1] and crash the section.
+    final corner = tester.getTopLeft(chart) + const Offset(2, 2);
+    await tester.tapAt(corner);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const Key('stats_pie_total')), findsOneWidget);
+    await disposeTree(tester);
+  });
+
   /// The net-balance number: colour + rendered text (after the spring lands).
-  Text netValue(WidgetTester tester) => tester.widget<Text>(
-    find.descendant(
+  Text netValue(WidgetTester tester) => tester.widget<Text>(    find.descendant(
       of: find.byKey(const Key('stats_net_value')),
       matching: find.byType(Text),
     ),

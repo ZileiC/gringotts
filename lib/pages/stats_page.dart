@@ -929,7 +929,7 @@ class _SpendChartCardState extends State<_SpendChartCard> {
                   child: _barChart(context, style, flatAllowance, reveal: t),
                 ),
               ),
-            if (_touched != null && _touched! < bars.length)
+            if (_touched != null && _touched! >= 0 && _touched! < bars.length)
               _ChartReadout(
                 label: bars[_touched!].label,
                 value: statsMoney(bars[_touched!].expenseCents),
@@ -1457,7 +1457,7 @@ class _TrendChartState extends State<_TrendChart> {
                   ),
                 ),
             ],
-            if (_touched != null && _touched! < points.length)
+            if (_touched != null && _touched! >= 0 && _touched! < points.length)
               _ChartReadout(
                 label: points[_touched!].label,
                 value: statsMoney(points[_touched!].expenseCents),
@@ -1688,10 +1688,9 @@ class _CategoryPieCardState extends ConsumerState<_CategoryPieCard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Scope: this month or all time.
+                // Scope switch only: the page already renders the section title.
                 Row(
                   children: [
-                    const Text('支出类别占比', style: _St.body),
                     const Spacer(),
                     _PieScopeToggle(
                       monthly: _monthly,
@@ -1720,7 +1719,11 @@ class _CategoryPieCardState extends ConsumerState<_CategoryPieCard> {
                   _Reveal(
                     builder: (context, t) => SizedBox(
                       height: 180,
-                      child: Stack(
+                      child: Opacity(
+                        opacity: t,
+                        child: Transform.scale(
+                          scale: 0.96 + 0.04 * t,
+                          child: Stack(
                         alignment: Alignment.center,
                         children: [
                           PieChart(
@@ -1735,6 +1738,17 @@ class _CategoryPieCardState extends ConsumerState<_CategoryPieCard> {
                                   final index = response
                                       ?.touchedSection
                                       ?.touchedSectionIndex;
+                                  // Tapping beside the ring reports -1 (or
+                                  // null); that clears the selection instead of
+                                  // indexing outside the slice list.
+                                  if (index == null ||
+                                      index < 0 ||
+                                      index >= slices.length) {
+                                    if (_touched != null) {
+                                      setState(() => _touched = null);
+                                    }
+                                    return;
+                                  }
                                   setState(() {
                                     _touched = index == _touched ? null : index;
                                   });
@@ -1743,7 +1757,7 @@ class _CategoryPieCardState extends ConsumerState<_CategoryPieCard> {
                               sections: [
                                 for (final slice in slices)
                                   PieChartSectionData(
-                                    value: math.max(0.0001, slice.cents * t),
+                                    value: slice.cents.toDouble(),
                                     title: '',
                                     color: AppColors.chartSliceColor(
                                       slice.colorIndex,
@@ -1789,6 +1803,8 @@ class _CategoryPieCardState extends ConsumerState<_CategoryPieCard> {
                             ),
                           ),
                         ],
+                          ),
+                        ),
                       ),
                     ),
                   ),

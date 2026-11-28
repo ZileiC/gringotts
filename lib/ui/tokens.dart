@@ -266,6 +266,9 @@ abstract final class AppMotion {
 
   /// Press feedback scale on top-bar controls.
   static const Duration pressFast = Duration(milliseconds: 90);
+
+  /// Chart entry: values grow from zero along one curve.
+  static const Duration chartReveal = Duration(milliseconds: 640);
 }
 
 /// Corner radius scale.

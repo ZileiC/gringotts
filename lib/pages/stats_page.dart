@@ -270,11 +270,20 @@ class _StatsPageState extends ConsumerState<StatsPage>
                                 children: [
                                   const Text('收支趋势', style: _St.serifTitle),
                                   const SizedBox(height: 6),
-                                  _TrendChart(
-                                    points: series.points,
-                                    range: _range,
-                                    hasBudget: bars.any(
-                                      (b) => b.allowanceCents != null,
+                                  _Reveal(
+                                    delayFactor: 0.18,
+                                    builder: (context, t) => Opacity(
+                                      opacity: t,
+                                      child: Transform.translate(
+                                        offset: Offset(0, 8 * (1 - t)),
+                                        child: _TrendChart(
+                                          points: series.points,
+                                          range: _range,
+                                          hasBudget: bars.any(
+                                            (b) => b.allowanceCents != null,
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ],
@@ -287,9 +296,18 @@ class _StatsPageState extends ConsumerState<StatsPage>
                                 children: [
                                   const Text('支出类别占比', style: _St.serifTitle),
                                   const SizedBox(height: 6),
-                                  _CategoryPieCard(
-                                    transactions: transactions,
-                                    categoryRepo: _categoryRepo,
+                                  _Reveal(
+                                    delayFactor: 0.3,
+                                    builder: (context, t) => Opacity(
+                                      opacity: t,
+                                      child: Transform.translate(
+                                        offset: Offset(0, 8 * (1 - t)),
+                                        child: _CategoryPieCard(
+                                          transactions: transactions,
+                                          categoryRepo: _categoryRepo,
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ],
                               ),
@@ -523,7 +541,7 @@ class _StatsTopBar extends StatelessWidget {
                         fontFeatures: AppFont.tabularFigures,
                       ),
                     ),
-                    const SizedBox(width: 7),
+                    const SizedBox(width: 8),
                     AnimatedRotation(
                       turns: open ? 0.5 : 0,
                       duration: reduceMotion
@@ -667,7 +685,8 @@ class _RangePills extends StatelessWidget {
       children: [
         for (final entry in _labels.entries) ...[
           if (entry.key != StatsRange.daily) const SizedBox(width: 8),
-          GestureDetector(
+          TouchedScale(
+            pressedScale: 0.97,
             onTap: () => onChanged(entry.key),
             child: Container(
               height: 36,
@@ -713,6 +732,87 @@ class _SectionPanel extends StatelessWidget {
   Widget build(BuildContext context) => child;
 }
 
+/// Staged chart entry: values grow from zero over 640ms, one curve, and the
+/// whole thing collapses to the final frame when motion is reduced.
+class _Reveal extends StatelessWidget {
+  const _Reveal({required this.builder, this.delayFactor = 0.0});
+
+  final Widget Function(BuildContext context, double t) builder;
+
+  /// Fraction of the timeline this chart waits before it starts (0..0.4).
+  final double delayFactor;
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return builder(context, 1);
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: AppMotion.chartReveal,
+      curve: Curves.easeOutCubic,
+      builder: (context, raw, _) {
+        final span = 1 - delayFactor;
+        final t = ((raw - delayFactor) / span).clamp(0.0, 1.0);
+        return builder(context, t);
+      },
+    );
+  }
+}
+
+/// One-line readout that appears when a chart element is touched.
+class _ChartReadout extends StatelessWidget {
+  const _ChartReadout({required this.label, required this.value, this.note});
+
+  final String label;
+  final String value;
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('stats_chart_readout'),
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        children: [
+          Text(
+            label,
+            style: const TextStyle(
+              fontFamily: AppFont.sansFamily,
+              fontSize: AppFont.smallLine,
+              height: 16 / 12,
+              color: AppColors.inkSecondary,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            value,
+            style: const TextStyle(
+              fontFamily: AppFont.sansFamily,
+              fontSize: 13,
+              height: 18 / 13,
+              fontWeight: FontWeight.w500,
+              color: AppColors.ink,
+              fontFeatures: AppFont.tabularFigures,
+            ),
+          ),
+          if (note != null) ...[
+            const SizedBox(width: 8),
+            Text(
+              note!,
+              style: const TextStyle(
+                fontFamily: AppFont.sansFamily,
+                fontSize: AppFont.smallLine,
+                height: 16 / 12,
+                color: AppColors.inkSecondary,
+                fontFeatures: AppFont.tabularFigures,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 String _yuanStatic(int cents) {
   final display = cents % 100 == 0
       ? (cents ~/ 100).toString()
@@ -732,7 +832,7 @@ String _tempIncomeLabel(StatsRange range, int index, String label, int cents) {
 /// Month / year views draw paired expense / income bars instead of the day
 /// bars; the allowance rule stays (month budget vs month spend, year budget vs
 /// year spend).
-class _SpendChartCard extends StatelessWidget {
+class _SpendChartCard extends StatefulWidget {
   const _SpendChartCard({
     required this.range,
     required this.bars,
@@ -742,6 +842,18 @@ class _SpendChartCard extends StatelessWidget {
   final StatsRange range;
   final List<SpendBar> bars;
   final String periodLabel;
+
+  @override
+  State<_SpendChartCard> createState() => _SpendChartCardState();
+}
+
+class _SpendChartCardState extends State<_SpendChartCard> {
+  /// Touched bar index; drives the readout under the chart.
+  int? _touched;
+
+  StatsRange get range => widget.range;
+  List<SpendBar> get bars => widget.bars;
+  String get periodLabel => widget.periodLabel;
 
   bool get _paired => range != StatsRange.daily;
 
@@ -794,9 +906,19 @@ class _SpendChartCard extends StatelessWidget {
                 ),
               )
             else
-              SizedBox(
-                height: 210,
-                child: _barChart(context, style, flatAllowance),
+              _Reveal(
+                builder: (context, t) => SizedBox(
+                  height: 210,
+                  child: _barChart(context, style, flatAllowance, reveal: t),
+                ),
+              ),
+            if (_touched != null && _touched! < bars.length)
+              _ChartReadout(
+                label: bars[_touched!].label,
+                value: statsMoney(bars[_touched!].expenseCents),
+                note: bars[_touched!].allowanceCents == null
+                    ? null
+                    : '额度 ${statsMoney(bars[_touched!].allowanceCents!)}',
               ),
             if (!_paired && tempBars.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.s),
@@ -835,7 +957,12 @@ class _SpendChartCard extends StatelessWidget {
     );
   }
 
-  Widget _barChart(BuildContext context, TextStyle? style, int? flatAllowance) {
+  Widget _barChart(
+    BuildContext context,
+    TextStyle? style,
+    int? flatAllowance, {
+    double reveal = 1,
+  }) {
     final scaleValues = <num>[
       for (final b in bars) b.expenseCents,
       if (_paired)
@@ -915,11 +1042,24 @@ class _SpendChartCard extends StatelessWidget {
                       style: style,
                     ),
                   ),
+                  barTouchData: BarTouchData(
+                    enabled: true,
+                    touchTooltipData: BarTouchTooltipData(
+                      getTooltipItem:
+                          (group, groupIndex, rod, rodIndex) => null,
+                    ),
+                    touchCallback: (event, response) {
+                      if (event is! FlTapUpEvent) return;
+                      final index = response?.spot?.touchedBarGroupIndex;
+                      if (index == null) return;
+                      setState(() => _touched = index);
+                    },
+                  ),
                   extraLinesData: ExtraLinesData(
                     horizontalLines: [
                       if (drawnAllowance != null && drawnAllowance > 0)
                         HorizontalLine(
-                          y: drawnAllowance,
+                          y: drawnAllowance * reveal,
                           color: AppColors.goldAccent,
                           strokeWidth: 1,
                           dashArray: const <int>[4, 3],
@@ -932,8 +1072,9 @@ class _SpendChartCard extends StatelessWidget {
                         x: b.index,
                         barsSpace: 2,
                         barRods: [
-                          _expenseRod(b, maxY: maxY),
-                          if (_paired) _incomeRod(b, maxY: maxY),
+                          _expenseRod(b, maxY: maxY, reveal: reveal),
+                          if (_paired)
+                            _incomeRod(b, maxY: maxY, reveal: reveal),
                         ],
                       ),
                   ],
@@ -984,29 +1125,37 @@ class _SpendChartCard extends StatelessWidget {
   /// Expense rod: inside-allowance segment (elevated + hairline) + the part
   /// past the allowance (semanticExpense). Temporary income is an overlay
   /// marker (pixel-positioned), never a data-unit stack segment.
-  BarChartRodData _expenseRod(SpendBar b, {required double maxY}) {
+  BarChartRodData _expenseRod(
+    SpendBar b, {
+    required double maxY,
+    double reveal = 1,
+  }) {
     final drawn = math.min(b.expenseCents.toDouble(), maxY);
     final allowance = b.allowanceCents?.toDouble();
     final drawnAllowance = allowance == null
         ? drawn
         : math.min(allowance, maxY);
-    final base = math.min(drawn, drawnAllowance);
-    final over = math.max(0.0, drawn - base);
+    final base = math.min(drawn, drawnAllowance) * reveal;
+    final over = math.max(0.0, drawn - math.min(drawn, drawnAllowance)) * reveal;
     final items = <BarChartRodStackItem>[
       BarChartRodStackItem(0, base, AppColors.goldDeep),
       if (over > 0)
-        BarChartRodStackItem(base, drawn, AppColors.semanticExpense),
+        BarChartRodStackItem(base, base + over, AppColors.semanticExpense),
     ];
     return BarChartRodData(
-      toY: drawn,
+      toY: base + over,
       width: _paired ? 7 : 11,
       borderRadius: const BorderRadius.vertical(top: Radius.circular(2)),
       rodStackItems: items,
     );
   }
 
-  BarChartRodData _incomeRod(SpendBar b, {required double maxY}) {
-    final drawn = math.min(b.tempIncomeCents.toDouble(), maxY);
+  BarChartRodData _incomeRod(
+    SpendBar b, {
+    required double maxY,
+    double reveal = 1,
+  }) {
+    final drawn = math.min(b.tempIncomeCents.toDouble(), maxY) * reveal;
     return BarChartRodData(
       toY: drawn,
       color: AppColors.semanticIncome,
@@ -1021,7 +1170,7 @@ class _SpendChartCard extends StatelessWidget {
 /// The income line only plots amortised guaranteed income
 /// (`baselineIncomeCents`); temporary income never enters the line or y-scale.
 /// It is an overlay annotation: dashed leader + 3.5px dot + label.
-class _TrendChart extends StatelessWidget {
+class _TrendChart extends StatefulWidget {
   const _TrendChart({
     required this.points,
     required this.range,
@@ -1031,6 +1180,18 @@ class _TrendChart extends StatelessWidget {
   final List<PeriodPoint> points;
   final StatsRange range;
   final bool hasBudget;
+
+  @override
+  State<_TrendChart> createState() => _TrendChartState();
+}
+
+class _TrendChartState extends State<_TrendChart> {
+  /// Touched point index; drives the readout under the chart.
+  int? _touched;
+
+  List<PeriodPoint> get points => widget.points;
+  StatsRange get range => widget.range;
+  bool get hasBudget => widget.hasBudget;
 
   @override
   Widget build(BuildContext context) {
@@ -1127,6 +1288,20 @@ class _TrendChart extends StatelessWidget {
                               drawVerticalLine: false,
                             ),
                             borderData: FlBorderData(show: false),
+                            lineTouchData: LineTouchData(
+                              enabled: true,
+                              touchTooltipData: LineTouchTooltipData(
+                                getTooltipItems: (spots) =>
+                                    <LineTooltipItem?>[],
+                              ),
+                              touchCallback: (event, response) {
+                                if (event is! FlTapUpEvent) return;
+                                final spot =
+                                    response?.lineBarSpots?.firstOrNull;
+                                if (spot == null) return;
+                                setState(() => _touched = spot.spotIndex);
+                              },
+                            ),
                             titlesData: FlTitlesData(
                               leftTitles: _leftAxis(maxY, style: style),
                               topTitles: const AxisTitles(
@@ -1262,6 +1437,14 @@ class _TrendChart extends StatelessWidget {
                   ),
                 ),
             ],
+            if (_touched != null && _touched! < points.length)
+              _ChartReadout(
+                label: points[_touched!].label,
+                value: statsMoney(points[_touched!].expenseCents),
+                note: hasBudget
+                    ? '保底 ${statsMoney(points[_touched!].baselineIncomeCents)}'
+                    : null,
+              ),
           ],
         ),
       ),
@@ -1397,7 +1580,7 @@ class _TempIncomeLeaderPainter extends CustomPainter {
 }
 
 /// Category pie card with legend.
-class _CategoryPieCard extends ConsumerWidget {
+class _CategoryPieCard extends ConsumerStatefulWidget {
   const _CategoryPieCard({
     required this.transactions,
     required this.categoryRepo,
@@ -1407,7 +1590,18 @@ class _CategoryPieCard extends ConsumerWidget {
   final CategoryRepository categoryRepo;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_CategoryPieCard> createState() => _CategoryPieCardState();
+}
+
+class _CategoryPieCardState extends ConsumerState<_CategoryPieCard> {
+  /// Touched slice index; the centre readout and the slice radius follow it.
+  int? _touched;
+
+  List<Transaction> get transactions => widget.transactions;
+  CategoryRepository get categoryRepo => widget.categoryRepo;
+
+  @override
+  Widget build(BuildContext context) {
     final totals = StatisticsService.expenseByCategory(transactions);
     if (totals.isEmpty) {
       return const _SectionPanel(
@@ -1443,24 +1637,74 @@ class _CategoryPieCard extends ConsumerWidget {
               children: [
                 SizedBox(
                   height: 200,
-                  child: PieChart(
-                    PieChartData(
-                      sections: [
-                        for (final slice in slices)
-                          PieChartSectionData(
-                            value: slice.cents.toDouble(),
-                            title: '${(slice.cents * 100 ~/ grand)}%',
-                            titleStyle: TextStyle(
-                              fontSize: 11,
-                              color: AppColors.chartSliceLabel(
-                                slice.colorIndex,
-                              ),
-                            ),
-                            color: AppColors.chartSliceColor(slice.colorIndex),
-                            radius: 70,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      PieChart(
+                        PieChartData(
+                          centerSpaceRadius: 38,
+                          pieTouchData: PieTouchData(
+                            enabled: true,
+                            touchCallback: (event, response) {
+                              if (event is! FlTapUpEvent) return;
+                              final index = response
+                                  ?.touchedSection
+                                  ?.touchedSectionIndex;
+                              setState(() {
+                                _touched = index == _touched ? null : index;
+                              });
+                            },
                           ),
-                      ],
-                    ),
+                          sections: [
+                            for (final slice in slices)
+                              PieChartSectionData(
+                                value: slice.cents.toDouble(),
+                                title: '${(slice.cents * 100 ~/ grand)}%',
+                                titleStyle: TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.chartSliceLabel(
+                                    slice.colorIndex,
+                                  ),
+                                ),
+                                color: AppColors.chartSliceColor(
+                                  slice.colorIndex,
+                                ),
+                                radius: _touched ==
+                                        slices.indexOf(slice)
+                                    ? 62
+                                    : 58,
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (_touched != null && _touched! < slices.length)
+                        IgnorePointer(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                name(slices[_touched!].categoryId),
+                                style: const TextStyle(
+                                  fontFamily: AppFont.sansFamily,
+                                  fontSize: AppFont.smallLine,
+                                  color: AppColors.inkSecondary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                statsMoney(slices[_touched!].cents),
+                                style: const TextStyle(
+                                  fontFamily: AppFont.numberFamily,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.ink,
+                                  fontFeatures: AppFont.tabularFigures,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: AppSpacing.m),

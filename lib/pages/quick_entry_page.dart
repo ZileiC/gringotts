@@ -416,9 +416,9 @@ class _ModePill extends StatelessWidget {
     required bool on,
     required VoidCallback onTap,
   }) {
-    return GestureDetector(
+    return TouchedScale(
+      pressedScale: 0.97,
       onTap: onTap,
-      behavior: HitTestBehavior.opaque,
       child: Container(
         height: 34,
         alignment: Alignment.center,

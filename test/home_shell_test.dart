@@ -263,7 +263,9 @@ void main() {
     await tester.tap(find.byKey(const Key('quick_back')));
     await tester.pumpAndSettle();
     // The new record is visible on the analysis home without any confirmation.
-    expect(find.text('¥15 · 1 笔'), findsOneWidget);
+    expect(find.text('1 笔'), findsOneWidget);
+    expect(find.text('¥15.00'), findsWidgets,
+        reason: 'today spending and the stacked-bar legend');
 
     await disposeShell(tester);
   });

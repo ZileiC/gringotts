@@ -1,4 +1,3 @@
-import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,47 +8,81 @@ import '../domain/models.dart';
 import '../services/budget_engine.dart';
 import '../services/savings_plan.dart';
 import '../services/statistics_service.dart';
+import '../ui/money_format.dart';
+import '../ui/month_popover.dart';
 import '../ui/motion.dart';
-import '../ui/month_sheet.dart';
-import '../ui/record_key.dart';
 import '../ui/tokens.dart';
+import 'ledger_page.dart';
 
-/// Home = analysis / guidance page (M2.0 pre-wave, DESIGN_MAIN §3).
+/// Home = analysis page (UI rework P0, the "ledger" layout).
 ///
-/// One of the three peer tabs hosted by [HomeShell]. It answers "how much can
-/// I still spend today" from the monthly budget and the confirmed expense
-/// records, and hosts the AI slot (placeholder until M2.0). The month title is
-/// a button that opens the calendar sheet (T-12c Part D).
+/// One of the four peer tabs hosted by [HomeShell]. The page answers "how much
+/// can I still spend today" from the month budget and the confirmed records,
+/// then reads the month top to bottom: hero allowance, month progress with a
+/// day ruler, today's composition, and the AI teaser.
+///
+/// The redesign drops every card in favour of hairline groups on the page
+/// itself: no container edges, a 24dp gutter, serif section headings and the
+/// Playfair number for the one brand moment. The month picker is a 280dp
+/// popover anchored under the month button; switching months crossfades the
+/// content (260ms, skipped when animations are disabled).
 class HomePage extends ConsumerStatefulWidget {
-  const HomePage({super.key, this.onRecord});
+  const HomePage({super.key, this.onRecord, this.onOpenAi});
 
   /// Pushes the speed-entry page (the analysis page's child). Owned by
-  /// HomeShell so the shell can pin the analysis tab before the push; the key
+  /// HomeShell so the shell can pin the analysis tab before the push; the pill
   /// still renders when the page is mounted stand-alone in a test.
   final VoidCallback? onRecord;
+
+  /// Switches the shell to the AI tab. Null when mounted stand-alone.
+  final VoidCallback? onOpenAi;
 
   @override
   ConsumerState<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends ConsumerState<HomePage> {
-  /// First day of the displayed month (shared by analysis / ledger / stats).
-  DateTime get _month => ref.watch(selectedMonthProvider);
+class _HomePageState extends ConsumerState<HomePage>
+    with SingleTickerProviderStateMixin {
   final ScrollController _scroll = ScrollController();
+
+  /// Fades the content in after a month switch.
+  late final AnimationController _fade = AnimationController(
+    vsync: this,
+    duration: AppMotion.monthFade,
+    value: 1,
+  );
+
+  bool _monthOpen = false;
+
+  /// True once the content has scrolled past the top bar's own height; keeps
+  /// the hairline under the bar invisible while the page sits at the top.
+  bool _scrolled = false;
+
+  DateTime get _month => ref.watch(selectedMonthProvider);
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(_onScroll);
+  }
+
+  void _onScroll() {
+    final next = _scroll.offset > 6;
+    if (next != _scrolled) setState(() => _scrolled = next);
+  }
 
   @override
   void dispose() {
+    _scroll.removeListener(_onScroll);
     _scroll.dispose();
+    _fade.dispose();
     super.dispose();
   }
 
-  bool get _isCurrentMonth {
-    final now = DateTime.now();
-    return _month.year == now.year && _month.month == now.month;
-  }
-
   Future<void> _openBudgetSheet(BudgetMonth? current) async {
-    if (!_isCurrentMonth) {
+    final now = DateTime.now();
+    final isCurrentMonth = _month.year == now.year && _month.month == now.month;
+    if (!isCurrentMonth) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('历史月份只读，仅可查看'),
@@ -65,19 +98,18 @@ class _HomePageState extends ConsumerState<HomePage> {
     );
   }
 
-  /// Opens the shared month calendar sheet; the selection updates the shared
-  /// selected month, so ledger and stats follow.
-  Future<void> _openMonthSheet() {
-    return showMonthSheet(
-      context,
-      selected: _month,
-      onSelected: (month) =>
-          ref.read(selectedMonthProvider.notifier).select(month),
-    );
+  void _pickMonth(DateTime month) {
+    ref.read(selectedMonthProvider.notifier).select(month);
+    setState(() => _monthOpen = false);
+  }
+
+  void _openDetail() {
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const LedgerPage()));
   }
 
   /// Confirms the month's outcome: one savings asset valued at the month's
-  /// actual net balance, then the budget row stops prompting (the card
+  /// actual net balance, then the budget row stops prompting (the block
   /// disappears with the refreshed stream).
   Future<void> _confirmSavings(BudgetMonth budget, int valueCents) async {
     final service = SavingsPlanService(
@@ -88,76 +120,138 @@ class _HomePageState extends ConsumerState<HomePage> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('已生成资产 \u00a5${_money(asset.valueCents)}'),
+        content: Text('已生成资产 ${MoneyFormat.yuan(asset.valueCents)}'),
         duration: const Duration(seconds: 2),
       ),
     );
   }
 
-  /// 这个月没攒够: only the timestamp is written.
+  /// 这个月不存: only the timestamp is written.
   Future<void> _skipSavings(BudgetMonth budget) =>
       ref.read(budgetRepositoryProvider).markSavingsSkipped(budget.id);
 
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
-    final days = BudgetEngine.daysInMonth(_month.year, _month.month);
+    final month = ref.watch(selectedMonthProvider);
+    final isCurrentMonth = month.year == now.year && month.month == now.month;
+    final days = BudgetEngine.daysInMonth(month.year, month.month);
     // Current month: live figures as of now. History: a read-only month-end
-    // summary (remainingDays = 1, so the live quota equals the month's left-over).
-    final asOf = _isCurrentMonth ? now : DateTime(_month.year, _month.month, days);
-    final monthKey = BudgetEngine.monthKey(_month);
+    // summary (the last day stands in for now, so the month is complete).
+    final asOf = isCurrentMonth ? now : DateTime(month.year, month.month, days);
+    final monthKey = BudgetEngine.monthKey(month);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+
+    ref.listen<DateTime>(selectedMonthProvider, (previous, next) {
+      if (previous == null) return;
+      if (previous.year == next.year && previous.month == next.month) return;
+      if (reduceMotion) return;
+      _fade.forward(from: 0);
+    });
 
     final budgetRepo = ref.watch(budgetRepositoryProvider);
     final txRepo = ref.watch(transactionRepositoryProvider);
 
     return Scaffold(
       body: SafeArea(
-        child: Column(
+        child: Stack(
           children: [
-            _MonthBar(
-              month: _month,
-              onMonthTap: _openMonthSheet,
-              onBudget: () => _openBudgetSheet(null),
-              onRecord: widget.onRecord,
-            ),
-            Expanded(
-              child: StreamBuilder<List<Transaction>>(
-                stream: txRepo.watchAll(),
-                builder: (context, txSnapshot) {
-                  final transactions =
-                      txSnapshot.data ?? const <Transaction>[];
-                  return StreamBuilder<BudgetMonth?>(
-                    stream: budgetRepo.watchByMonth(monthKey),
-                    builder: (context, budgetSnapshot) {
-                      final budget = budgetSnapshot.data;
-                      final snapshot = BudgetEngine.compute(
-                        budget: budget,
-                        transactions: transactions,
-                        now: asOf,
-                        isCurrentMonth: _isCurrentMonth,
-                      );
-                      final savings = SavingsPlan.monthSavings(
-                        budget: budget,
-                        transactions: transactions,
-                      );
-                      return _HomeContent(
-                        controller: _scroll,
-                        month: _month,
-                        budget: budget,
-                        snapshot: snapshot,
-                        transactions: transactions,
-                        monthEnded: SavingsPlan.hasEnded(_month, now),
-                        savingsSummary: savings,
-                        onSetBudget: () => _openBudgetSheet(budget),
-                        onSavingsConfirm: (valueCents) =>
-                            _confirmSavings(budget!, valueCents),
-                        onSavingsSkip: () => _skipSavings(budget!),
+            Column(
+              children: [
+                _TopBar(
+                  month: month,
+                  open: _monthOpen,
+                  scrolled: _scrolled,
+                  onMonth: () => setState(() => _monthOpen = !_monthOpen),
+                  onRecord: widget.onRecord,
+                  onBudget: () => _openBudgetSheet(null),
+                ),
+                Expanded(
+                  child: StreamBuilder<List<Transaction>>(
+                    stream: txRepo.watchAll(),
+                    builder: (context, txSnapshot) {
+                      final transactions =
+                          txSnapshot.data ?? const <Transaction>[];
+                      return StreamBuilder<BudgetMonth?>(
+                        stream: budgetRepo.watchByMonth(monthKey),
+                        builder: (context, budgetSnapshot) {
+                          final budget = budgetSnapshot.data;
+                          final snapshot = BudgetEngine.compute(
+                            budget: budget,
+                            transactions: transactions,
+                            now: asOf,
+                            isCurrentMonth: isCurrentMonth,
+                          );
+                          final savings = SavingsPlan.monthSavings(
+                            budget: budget,
+                            transactions: transactions,
+                          );
+                          final hasBudget =
+                              budget != null && budget.deletedAt == null;
+                          return FadeTransition(
+                            opacity: _fade,
+                            child: _AnalysisBody(
+                              controller: _scroll,
+                              month: month,
+                              today: now,
+                              isCurrentMonth: isCurrentMonth,
+                              hasBudget: hasBudget,
+                              budget: budget,
+                              snapshot: snapshot,
+                              transactions: transactions,
+                              savings: savings,
+                              savingsPrompt: SavingsPlan.shouldPrompt(
+                                budget: budget,
+                                actualSavingsCents: savings?.netCents,
+                                monthEnded: SavingsPlan.hasEnded(month, now),
+                              ),
+                              onSetBudget: () => _openBudgetSheet(budget),
+                              onSavingsConfirm: savings == null
+                                  ? null
+                                  : () => _confirmSavings(
+                                      budget!,
+                                      savings.netCents,
+                                    ),
+                              onSavingsSkip: budget == null
+                                  ? null
+                                  : () => _skipSavings(budget),
+                              onOpenAi: widget.onOpenAi,
+                              onOpenDetail: _openDetail,
+                            ),
+                          );
+                        },
                       );
                     },
-                  );
-                },
-              ),
+                  ),
+                ),
+              ],
             ),
+            if (_monthOpen) ...[
+              Positioned.fill(
+                child: GestureDetector(
+                  key: const Key('home_month_scrim'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() => _monthOpen = false),
+                ),
+              ),
+              Positioned(
+                left: AppSpacing.analysisPadH,
+                top: AppSpacing.analysisTopBar,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight:
+                        MediaQuery.sizeOf(context).height -
+                        AppSpacing.analysisTopBar -
+                        AppSpacing.m,
+                  ),
+                  child: MonthPopover(
+                    selected: month,
+                    today: now,
+                    onPick: _pickMonth,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -165,98 +259,139 @@ class _HomePageState extends ConsumerState<HomePage> {
   }
 }
 
-/// Top bar (T-14b / DESIGN_MAIN section 8.2): month button (left, opens the
-/// calendar sheet) + [RecordKey] + budget gear (right). Frozen size budget:
-/// 56 total (8 top padding + 48 content row), month button stays 40 and is
-/// vertically centred, the record key is 36 optic inside a 48x48 hit target
-/// with a 4dp gap to the 48x48 gear. The old ‹ › arrows were removed by
-/// user ruling (DESIGN_MAIN §3.1) and the record entry lives on the analysis
-/// page only, so it can never be reached from the assets or stats tab.
-class _MonthBar extends StatelessWidget {
-  const _MonthBar({
+/// Fixed 56dp top bar: month button on the left, 记一笔 pill + budget entry on
+/// the right. The hairline under the bar only appears once content scrolls.
+class _TopBar extends StatelessWidget {
+  const _TopBar({
     required this.month,
-    required this.onMonthTap,
-    required this.onBudget,
+    required this.open,
+    required this.scrolled,
+    required this.onMonth,
     required this.onRecord,
+    required this.onBudget,
   });
 
   final DateTime month;
-  final VoidCallback onMonthTap;
-  final VoidCallback onBudget;
-
-  /// Null when HomePage is mounted without a shell (tests); the key always
-  /// renders because it belongs to this page.
+  final bool open;
+  final bool scrolled;
+  final VoidCallback onMonth;
   final VoidCallback? onRecord;
+  final VoidCallback onBudget;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    // Width budget on a 320dp viewport: 16 (left) + month button (~130) +
-    // flexible gap (>=12) + 48 (record key) + 4 (gap) + 48 (gear) + 8 (right)
-    // = 266, so the gap absorbs the slack and nothing is squeezed.
-    return SizedBox(
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return AnimatedContainer(
       key: const Key('home_top_bar'),
-      height: AppSpacing.topBarHeight,
-      child: Padding(
-        padding:
-            const EdgeInsets.fromLTRB(AppSpacing.m, AppSpacing.s, AppSpacing.s, 0),
-        child: Row(
-          children: [
-            SizedBox(
-              height: 40,
-              child: OutlinedButton(
-                key: const Key('home_month_button'),
-                onPressed: onMonthTap,
-                style: OutlinedButton.styleFrom(
-                  backgroundColor: AppColors.elevated,
-                  foregroundColor: AppColors.ink,
-                  side: const BorderSide(color: AppColors.hairline),
-                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.m),
-                  minimumSize: const Size(0, 40),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(AppRadius.m),
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '${month.year} 年 ${month.month} 月',
-                      // T-14b: the month button switches to MiSans together
-                      // with the bottom tabs; amounts stay tabular.
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        fontFamily: AppFont.uiFamily,
-                        fontFeatures: AppFont.tabularFigures,
-                      ),
+      height: AppSpacing.analysisTopBar,
+      duration: reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 160),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.analysisPadH),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: scrolled ? AppColors.hairline : Colors.transparent,
+            width: 1,
+          ),
+        ),
+      ),
+      child: Row(
+        children: [
+          TouchedScale(
+            onTap: onMonth,
+            pressedScale: 0.97,
+            pressDuration: AppMotion.pressFast,
+            child: SizedBox(
+              key: const Key('home_month_button'),
+              height: 44,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    '${month.year} 年 ${month.month} 月',
+                    style: const TextStyle(
+                      fontFamily: AppFont.sansFamily,
+                      fontSize: 15,
+                      height: 20 / 15,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.ink,
+                      fontFeatures: AppFont.tabularFigures,
                     ),
-                    const SizedBox(width: AppSpacing.xs),
-                    const Icon(
-                      Icons.arrow_drop_down,
+                  ),
+                  const SizedBox(width: 7),
+                  AnimatedRotation(
+                    turns: open ? 0.5 : 0,
+                    duration: reduceMotion
+                        ? Duration.zero
+                        : AppMotion.caretTurn,
+                    curve: Curves.easeOutCubic,
+                    child: const Icon(
+                      Icons.keyboard_arrow_down,
                       size: 18,
                       color: AppColors.inkSecondary,
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-            const Spacer(),
-            RecordKey(
-              key: const Key('home_record_key'),
-              onPressed: onRecord,
+          ),
+          const Spacer(),
+          _RecordPill(onTap: onRecord),
+          const SizedBox(width: AppSpacing.s),
+          TouchedScale(
+            onTap: onBudget,
+            pressedScale: 0.94,
+            pressDuration: AppMotion.pressFast,
+            child: const SizedBox(
+              key: Key('home_budget_entry'),
+              width: AppSpacing.analysisIconHit,
+              height: AppSpacing.analysisIconHit,
+              child: Icon(Icons.tune, size: 20, color: AppColors.inkSecondary),
             ),
-            const SizedBox(width: AppSpacing.xs),
-            IconButton(
-              key: const Key('home_budget_entry'),
-              onPressed: onBudget,
-              icon: const Icon(Icons.tune),
-              tooltip: '预算设置',
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(
-                width: AppSpacing.recordKeyHit,
-                height: AppSpacing.recordKeyHit,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 记一笔: a hairline pill with a gold plus. The record entry belongs to the
+/// analysis page only (DESIGN_MAIN section 8.2), so no other tab renders it.
+class _RecordPill extends StatelessWidget {
+  const _RecordPill({required this.onTap});
+
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return TouchedScale(
+      onTap: onTap,
+      pressedScale: 0.97,
+      pressDuration: AppMotion.pressFast,
+      child: Container(
+        key: const Key('home_record_key'),
+        height: AppSpacing.analysisRecordHeight,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(AppRadius.recordPill),
+          border: Border.all(color: AppColors.hairline),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: const [
+            Text(
+              '记一笔',
+              style: TextStyle(
+                fontFamily: AppFont.sansFamily,
+                fontSize: 14,
+                height: 20 / 14,
+                fontWeight: FontWeight.w500,
+                color: AppColors.ink,
               ),
             ),
+            SizedBox(width: 6),
+            Icon(Icons.add, size: 16, color: AppColors.goldAccent),
           ],
         ),
       ),
@@ -264,472 +399,524 @@ class _MonthBar extends StatelessWidget {
   }
 }
 
-/// Scrollable body: hero / progress / today / donut / AI slot.
-class _HomeContent extends StatelessWidget {
-  const _HomeContent({
+/// The scrollable page body. All data arrives from the page; nothing here
+/// watches the database except the category names for today's legend.
+class _AnalysisBody extends StatelessWidget {
+  const _AnalysisBody({
     required this.controller,
     required this.month,
+    required this.today,
+    required this.isCurrentMonth,
+    required this.hasBudget,
     required this.budget,
     required this.snapshot,
     required this.transactions,
-    required this.monthEnded,
-    required this.savingsSummary,
+    required this.savings,
+    required this.savingsPrompt,
     required this.onSetBudget,
     required this.onSavingsConfirm,
     required this.onSavingsSkip,
+    required this.onOpenAi,
+    required this.onOpenDetail,
   });
 
   final ScrollController controller;
   final DateTime month;
+  final DateTime today;
+  final bool isCurrentMonth;
+  final bool hasBudget;
   final BudgetMonth? budget;
   final BudgetSnapshot snapshot;
   final List<Transaction> transactions;
-  final bool monthEnded;
-  final MonthSavings? savingsSummary;
+  final MonthSavings? savings;
+  final bool savingsPrompt;
   final VoidCallback onSetBudget;
-  final ValueChanged<int> onSavingsConfirm;
-  final VoidCallback onSavingsSkip;
+  final VoidCallback? onSavingsConfirm;
+  final VoidCallback? onSavingsSkip;
+  final VoidCallback? onOpenAi;
+  final VoidCallback onOpenDetail;
 
   @override
   Widget build(BuildContext context) {
     return ListView(
       controller: controller,
       physics: const InertialScrollPhysics(),
-      padding: const EdgeInsets.all(AppSpacing.m),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.analysisPadH,
+        AppSpacing.analysisTop,
+        AppSpacing.analysisPadH,
+        AppSpacing.analysisTail,
+      ),
       children: [
-        if (budget == null)
-          _OnboardingCard(onSetBudget: onSetBudget)
+        if (!hasBudget)
+          _SetupBlock(onSetBudget: onSetBudget)
+        else if (isCurrentMonth)
+          _HeroLive(snapshot: snapshot)
         else
-          _HeroCard(snapshot: snapshot),
-        if (SavingsPlan.shouldPrompt(
-          budget: budget,
-          actualSavingsCents: savingsSummary?.netCents,
-          monthEnded: monthEnded,
-        )) ...[
-          const SizedBox(height: AppSpacing.m),
-          _SavingsCard(
-            month: month,
-            summary: savingsSummary!,
-            onConfirm: () => onSavingsConfirm(savingsSummary!.netCents),
-            onSkip: onSavingsSkip,
+          _HeroHistory(month: month, budget: budget!, snapshot: snapshot),
+        if (hasBudget) ...[
+          const SizedBox(height: AppSpacing.analysisSectionGap),
+          _ProgressBlock(
+            snapshot: snapshot,
+            isCurrentMonth: isCurrentMonth,
+            dayOfMonth: isCurrentMonth ? today.day : snapshot.daysInMonth,
           ),
+          if (savingsPrompt && savings != null) ...[
+            const SizedBox(height: AppSpacing.analysisAiGap),
+            _SavingsBlock(
+              month: month,
+              savings: savings!,
+              onConfirm: onSavingsConfirm,
+              onSkip: onSavingsSkip,
+            ),
+          ],
         ],
-        const SizedBox(height: AppSpacing.m),
-        _ProgressCard(budget: budget, snapshot: snapshot),
-        const SizedBox(height: AppSpacing.m),
-        _TodayRow(transactions: transactions),
-        const SizedBox(height: AppSpacing.m),
-        _TodayDonutCard(transactions: transactions),
-        const SizedBox(height: AppSpacing.m),
-        const _AiCard(),
+        if (isCurrentMonth) ...[
+          const SizedBox(height: AppSpacing.analysisSectionGap),
+          _TodayBlock(transactions: transactions, today: today),
+        ],
+        const SizedBox(height: AppSpacing.analysisAiGap),
+        _AiBlock(
+          month: month,
+          isCurrentMonth: isCurrentMonth,
+          onOpenAi: onOpenAi,
+        ),
+        if (hasBudget && !isCurrentMonth)
+          _HistoryFoot(month: month, onDetail: onOpenDetail),
       ],
     );
   }
 }
 
-/// Hero: 今天还能花 (brand serif + gold gradient), v2 口径 (T-15c).
-class _HeroCard extends StatelessWidget {
-  const _HeroCard({required this.snapshot});
-
-  final BudgetSnapshot snapshot;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final fixed = snapshot.fixedDailyCents ?? 0;
-    final remaining = snapshot.remainingCents ?? 0;
-    final budget = snapshot.budgetCents ?? 0;
-    final today = snapshot.todayRemainingCents;
-
-    // DESIGN_MAIN section 2.3: a history month has no 'today', so the engine
-    // returns no quota and the Hero shows the month's baseline instead of
-    // pretending there is a live allowance.
-    if (today == null) {
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.l),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('本月基准日额度', style: theme.textTheme.bodySmall),
-              const SizedBox(height: AppSpacing.s),
-              ShaderMask(
-                shaderCallback: (bounds) =>
-                    AppGradient.goldText.createShader(bounds),
-                child: Text(
-                  '\u00a5${_money(fixed)}',
-                  style: const TextStyle(
-                    fontFamily: 'PlayfairDisplay',
-                    fontWeight: FontWeight.w600,
-                    fontSize: AppFont.brandNumber,
-                    color: AppColors.goldAccent,
-                    fontFeatures: AppFont.tabularFigures,
-                  ),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.s),
-              Text(
-                '基准 \u00a5${_money(fixed)}/天 \u00b7 已花 \u00a5${_money(snapshot.spentCents)} \u00b7 '
-                '预算 \u00a5${_money(budget)}',
-                style: theme.textTheme.bodySmall,
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.l),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('今天还能花 \u00b7 Today\'s Allowance',
-                style: theme.textTheme.bodySmall),
-            const SizedBox(height: AppSpacing.s),
-            if (today < 0)
-              // section 2.3: never clamp to 0 - overspending stays visible.
-              Text(
-                '今天已超 \u00a5${_money(-today)}',
-                style: const TextStyle(
-                  fontSize: AppFont.h4,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.semanticExpense,
-                  fontFeatures: AppFont.tabularFigures,
-                ),
-              )
-            else
-              ShaderMask(
-                shaderCallback: (bounds) =>
-                    AppGradient.goldText.createShader(bounds),
-                child: Text(
-                  '\u00a5${_money(today)}',
-                  style: const TextStyle(
-                    fontFamily: 'PlayfairDisplay',
-                    fontWeight: FontWeight.w600,
-                    fontSize: AppFont.brandNumber,
-                    color: AppColors.goldAccent,
-                    fontFeatures: AppFont.tabularFigures,
-                  ),
-                ),
-              ),
-            const SizedBox(height: AppSpacing.s),
-            Text(
-              '今日已花 \u00a5${_money(snapshot.todaySpentCents)} \u00b7 '
-              '基准 \u00a5${_money(fixed)}/天 \u00b7 剩余 \u00a5${_money(remaining)} \u00b7 '
-              '剩 ${snapshot.remainingDays} 天',
-              style: theme.textTheme.bodySmall,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-/// DESIGN_MAIN 11.5 (revised): month-end actual-savings -> asset card.
-///
-/// The amount is the month's net balance, not the planned target. Two actions
-/// only: 存进资产 (creates one savings asset) and 这个月不存 (writes the skip
-/// timestamp, zero assets). The card disappears as soon as either timestamp is
-/// set, because the budget stream refreshes.
-class _SavingsCard extends StatelessWidget {
-  const _SavingsCard({
-    required this.month,
-    required this.summary,
-    required this.onConfirm,
-    required this.onSkip,
-  });
-
-  final DateTime month;
-  final MonthSavings summary;
-  final VoidCallback onConfirm;
-  final VoidCallback onSkip;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      key: const Key('home_savings_card'),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.l),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('本月实际存款', style: theme.textTheme.titleLarge),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              '按结余 \u00a5${_money(summary.netCents)} 存成资产'
-              '（${SavingsPlan.assetName(month)}）',
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              '保底 \u00a5${_money(summary.baselineIncomeCents)} \u00b7 '
-              '临时 \u00a5${_money(summary.tempIncomeCents)} \u00b7 '
-              '支出 \u00a5${_money(summary.expenseCents)}',
-              key: const Key('home_savings_breakdown'),
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: AppSpacing.m),
-            Row(
-              children: [
-                Expanded(
-                  child: FilledButton(
-                    key: const Key('savings_confirm'),
-                    onPressed: onConfirm,
-                    child: const Text('存进资产'),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.s),
-                Expanded(
-                  child: OutlinedButton(
-                    key: const Key('savings_skip'),
-                    onPressed: onSkip,
-                    child: const Text('这个月不存'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-/// Onboarding state: no budget row for the displayed month.
-class _OnboardingCard extends StatelessWidget {
-  const _OnboardingCard({required this.onSetBudget});
+/// Empty state: the month has no budget row yet.
+class _SetupBlock extends StatelessWidget {
+  const _SetupBlock({required this.onSetBudget});
 
   final VoidCallback onSetBudget;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.l),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('先设置本月预算', style: theme.textTheme.titleLarge),
-            const SizedBox(height: AppSpacing.xs),
-            Text('填入本月收入与计划存款，主页会算出每天还能花多少',
-                style: theme.textTheme.bodySmall),
-            const SizedBox(height: AppSpacing.m),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                key: const Key('home_set_budget'),
-                onPressed: onSetBudget,
-                child: const Text('设置预算'),
-              ),
-            ),
-          ],
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('先设置本月预算', style: _Text.sectionTitle),
+        const SizedBox(height: 6),
+        Text('填入本月收入与计划存款，主页会算出每天还能花多少', style: _Text.body),
+        const SizedBox(height: AppSpacing.m),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            key: const Key('home_set_budget'),
+            onPressed: onSetBudget,
+            child: const Text('设置预算'),
+          ),
         ),
-      ),
+      ],
     );
   }
 }
 
-/// Month progress against the spendable budget.
-class _ProgressCard extends StatelessWidget {
-  const _ProgressCard({required this.budget, required this.snapshot});
+/// Live hero: today's remaining allowance, counted up, on the page itself.
+class _HeroLive extends StatelessWidget {
+  const _HeroLive({required this.snapshot});
 
-  final BudgetMonth? budget;
   final BudgetSnapshot snapshot;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    if (budget == null) {
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.m),
-          child: Text('设置预算后显示本月进度', style: theme.textTheme.bodySmall),
-        ),
-      );
-    }
-    final monthly = snapshot.budgetCents ?? 0;
-    final spent = snapshot.spentCents;
-    final impossible = monthly <= 0;
-    final overspent = snapshot.isOverspent && !impossible;
-    final barColor = (impossible || overspent)
-        ? AppColors.semanticExpense
-        : AppColors.goldAccent;
-    final barValue = impossible ? 1.0 : snapshot.spentRatio;
-    final ratioText = impossible
-        ? '预算不可行'
-        : '${(snapshot.spentRatio * 100).round()}%';
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.m),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Text('本月已花', style: theme.textTheme.bodySmall),
-                const Spacer(),
-                Text(
-                  '¥${_money(spent)} / ¥${_money(monthly)}',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: AppColors.ink,
-                    fontFeatures: AppFont.tabularFigures,
-                  ),
-                ),
-              ],
+    final today = snapshot.todayRemainingCents ?? 0;
+    final over = today < 0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(over ? '今天已超' : '今天还能花', style: _Text.eyebrow),
+        const SizedBox(height: 6),
+        if (over)
+          _heroNumber(today.abs(), over: true)
+        else
+          CountUpNumber(
+            valueCents: today,
+            builder: (context, shown) => _heroNumber(shown),
+          ),
+        const SizedBox(height: AppSpacing.analysisLedgerGap),
+        const Divider(height: 1, thickness: 1, color: AppColors.hairline),
+        const SizedBox(height: AppSpacing.analysisLedgerPadTop),
+        _LedgerRow(
+          items: [
+            (label: '今日已花', value: MoneyFormat.yuan(snapshot.todaySpentCents)),
+            (
+              label: '基准/天',
+              value: MoneyFormat.yuan(snapshot.fixedDailyCents ?? 0),
             ),
-            const SizedBox(height: AppSpacing.s),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(AppRadius.pill),
-              child: LinearProgressIndicator(
-                value: barValue,
-                minHeight: 8,
-                color: barColor,
-                backgroundColor: AppColors.elevated,
-              ),
+            (
+              label: '剩余',
+              value: MoneyFormat.signed(snapshot.remainingCents ?? 0),
             ),
-            const SizedBox(height: AppSpacing.s),
-            Row(
-              children: [
-                Text(
-                  '收入 ¥${_money(budget!.incomeCents)} − '
-                  '计划存款 ¥${_money(budget!.savingsTargetCents)}',
-                  style: theme.textTheme.bodySmall,
-                ),
-                const Spacer(),
-                Text(ratioText, style: theme.textTheme.bodySmall),
-              ],
-            ),
-            if (impossible) ...[
-              const SizedBox(height: AppSpacing.xs),
-              Text('本月预算已不可行：计划存款不低于收入',
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: AppColors.semanticExpense)),
-            ] else if (overspent) ...[
-              const SizedBox(height: AppSpacing.xs),
-              Text(
-                '已超支 ¥${_money(-(snapshot.remainingCents ?? 0))}',
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: AppColors.semanticExpense),
-              ),
-            ],
+            (label: '还剩', value: '${snapshot.remainingDays} 天'),
           ],
         ),
-      ),
+      ],
     );
   }
 }
 
-/// Today's confirmed spending: amount + count.
-class _TodayRow extends StatelessWidget {
-  const _TodayRow({required this.transactions});
+/// History hero: the month has no "today", so the page leads with the month's
+/// baseline day allowance and the four figures that produced it.
+class _HeroHistory extends StatelessWidget {
+  const _HeroHistory({
+    required this.month,
+    required this.budget,
+    required this.snapshot,
+  });
 
-  final List<Transaction> transactions;
+  final DateTime month;
+  final BudgetMonth budget;
+  final BudgetSnapshot snapshot;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final today = BudgetEngine.todaySpending(transactions, day: DateTime.now());
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
-      child: Row(
-        children: [
-          Text('今日已花', style: theme.textTheme.bodySmall),
-          const Spacer(),
-          Text(
-            '¥${_money(today.cents)} · ${today.count} 笔',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: AppColors.ink,
-              fontFeatures: AppFont.tabularFigures,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('${month.month} 月基准日额度', style: _Text.eyebrow),
+        const SizedBox(height: 6),
+        _heroNumber(snapshot.fixedDailyCents ?? 0),
+        const SizedBox(height: AppSpacing.analysisLedgerGap),
+        const Divider(height: 1, thickness: 1, color: AppColors.hairline),
+        const SizedBox(height: AppSpacing.analysisLedgerPadTop),
+        _LedgerRow(
+          items: [
+            (label: '保底收入', value: MoneyFormat.yuan(budget.incomeCents)),
+            (label: '临时收入', value: MoneyFormat.yuan(snapshot.tempIncomeCents)),
+            (label: '计划存款', value: MoneyFormat.yuan(budget.savingsTargetCents)),
+            (
+              label: '结余',
+              value: MoneyFormat.signed(snapshot.remainingCents ?? 0),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// The Playfair brand number: gold gradient when in credit, flat red when the
+/// day is already over budget.
+Widget _heroNumber(int cents, {bool over = false}) {
+  final text = Text(
+    MoneyFormat.yuan(cents),
+    maxLines: 1,
+    softWrap: false,
+    style: TextStyle(
+      fontFamily: AppFont.numberFamily,
+      fontSize: AppFont.heroNumber,
+      height: AppFont.heroLine / AppFont.heroNumber,
+      fontWeight: FontWeight.w600,
+      color: over ? AppColors.semanticExpense : AppColors.goldAccent,
+      fontFeatures: AppFont.tabularFigures,
+    ),
+  );
+  return FittedBox(
+    fit: BoxFit.scaleDown,
+    alignment: Alignment.centerLeft,
+    child: over
+        ? text
+        : ShaderMask(
+            shaderCallback: (bounds) =>
+                AppGradient.goldText.createShader(bounds),
+            child: text,
+          ),
+  );
+}
+
+/// One record of the hero ledger: label above value, four to a row.
+typedef _LedgerItem = ({String label, String value});
+
+class _LedgerRow extends StatelessWidget {
+  const _LedgerRow({required this.items});
+
+  final List<_LedgerItem> items;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < items.length; i++) ...[
+          if (i > 0) const SizedBox(width: AppSpacing.s),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(items[i].label, maxLines: 1, style: _Text.ledgerLabel),
+                const SizedBox(height: 3),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    items[i].value,
+                    maxLines: 1,
+                    style: _Text.ledgerValue,
+                  ),
+                ),
+              ],
             ),
           ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Month spend against the budget, the day ruler, and the month's balance.
+class _ProgressBlock extends StatelessWidget {
+  const _ProgressBlock({
+    required this.snapshot,
+    required this.isCurrentMonth,
+    required this.dayOfMonth,
+  });
+
+  final BudgetSnapshot snapshot;
+  final bool isCurrentMonth;
+  final int dayOfMonth;
+
+  @override
+  Widget build(BuildContext context) {
+    final budget = snapshot.budgetCents ?? 0;
+    final spent = snapshot.spentCents;
+    final remaining = snapshot.remainingCents ?? 0;
+    final impossible = budget <= 0;
+    final over = spent > budget && budget > 0;
+    final overBudget = remaining < 0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Text('本月已花', style: _Text.smallLine),
+            const Spacer(),
+            Text(
+              '已用 ${MoneyFormat.percent(spent, budget)}',
+              style: _Text.smallLine.copyWith(
+                color: over
+                    ? AppColors.semanticExpense
+                    : AppColors.inkSecondary,
+                fontFeatures: AppFont.tabularFigures,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text(
+              MoneyFormat.yuan(spent),
+              style: const TextStyle(
+                fontFamily: AppFont.sansFamily,
+                fontSize: AppFont.bigNumber,
+                height: AppFont.bigNumberLine / AppFont.bigNumber,
+                fontWeight: FontWeight.w600,
+                color: AppColors.ink,
+                fontFeatures: AppFont.tabularFigures,
+              ),
+            ),
+            const Spacer(),
+            Text('预算 ${MoneyFormat.yuan(budget)}', style: _Text.smallLine),
+          ],
+        ),
+        const SizedBox(height: 14),
+        _MonthRuler(
+          daysInMonth: snapshot.daysInMonth,
+          dayOfMonth: dayOfMonth,
+          allPassed: !isCurrentMonth,
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Text(
+              overBudget
+                  ? '超出 ${MoneyFormat.yuan(-remaining)}'
+                  : '还剩 ${MoneyFormat.yuan(remaining)}',
+              style: _Text.foot.copyWith(
+                color: overBudget
+                    ? AppColors.semanticExpense
+                    : AppColors.inkSecondary,
+                fontFeatures: AppFont.tabularFigures,
+              ),
+            ),
+            const Spacer(),
+            Text(
+              isCurrentMonth ? '${snapshot.remainingDays} 天' : '已结束',
+              style: _Text.foot.copyWith(fontFeatures: AppFont.tabularFigures),
+            ),
+          ],
+        ),
+        if (impossible) ...[
+          const SizedBox(height: AppSpacing.s),
+          Text(
+            '本月预算已不可行：计划存款不低于收入',
+            style: _Text.basis.copyWith(color: AppColors.semanticExpense),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// One tick per day of the month: passed days sit at half gold, today is the
+/// tallest gold tick, future days fade into the overlay grey.
+class _MonthRuler extends StatelessWidget {
+  const _MonthRuler({
+    required this.daysInMonth,
+    required this.dayOfMonth,
+    required this.allPassed,
+  });
+
+  final int daysInMonth;
+  final int dayOfMonth;
+  final bool allPassed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: AppSpacing.analysisRulerHeight,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          for (var day = 1; day <= daysInMonth; day++)
+            Container(
+              width: day == dayOfMonth && !allPassed ? 2 : 1,
+              height: day == dayOfMonth && !allPassed
+                  ? AppSpacing.analysisRulerHeight
+                  : (allPassed || day < dayOfMonth ? 9 : 7),
+              decoration: BoxDecoration(
+                color: day == dayOfMonth && !allPassed
+                    ? AppColors.goldAccent
+                    : (allPassed || day < dayOfMonth
+                          ? AppColors.goldAccent.withValues(alpha: 0.5)
+                          : AppColors.overlay),
+                borderRadius: BorderRadius.circular(1),
+              ),
+            ),
         ],
       ),
     );
   }
 }
 
-/// Today's expense composition donut (gold scale, shared with the stats pie).
-class _TodayDonutCard extends ConsumerWidget {
-  const _TodayDonutCard({required this.transactions});
+/// Today's expense composition: one stacked hairline bar plus its legend.
+class _TodayBlock extends ConsumerWidget {
+  const _TodayBlock({required this.transactions, required this.today});
 
   final List<Transaction> transactions;
+  final DateTime today;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final categoryRepo = ref.watch(categoryRepositoryProvider);
-    final now = DateTime.now();
     final todayExpenses = transactions.where((t) {
       if (t.isDraft || t.deletedAt != null) return false;
       if (t.type != TransactionType.expense) return false;
       final at = t.occurredAt;
-      return at.year == now.year && at.month == now.month && at.day == now.day;
+      return at.year == today.year &&
+          at.month == today.month &&
+          at.day == today.day;
     }).toList();
 
-    // Same slicing function + palette as the statistics pie (DESIGN_MAIN §3.5).
+    // Same slicing function and palette index as the statistics pie
+    // (DESIGN_MAIN section 3.5).
     final totals = StatisticsService.expenseByCategory(todayExpenses);
     final slices = StatisticsService.chartSlices(totals, maxNamed: 3);
-    final total = slices.fold<int>(0, (sum, s) => sum + s.cents);
+    final categoryRepo = ref.watch(categoryRepositoryProvider);
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.m),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                Text('今日支出构成', style: theme.textTheme.titleMedium),
-                const Spacer(),
-                if (total > 0)
-                  Text('${todayExpenses.length} 笔 · ¥${_money(total)}',
-                      style: theme.textTheme.bodySmall),
-              ],
+            const Text('今日支出', style: _Text.sectionTitle),
+            const Spacer(),
+            Text(
+              '${todayExpenses.length} 笔',
+              style: _Text.smallLine.copyWith(
+                fontFeatures: AppFont.tabularFigures,
+              ),
             ),
-            const SizedBox(height: AppSpacing.m),
-            if (slices.isEmpty)
-              // Empty state: a single line, never an empty ring.
-              Text('今天还没有支出', style: theme.textTheme.bodySmall)
-            else
-              StreamBuilder<List<Category>>(
-                stream: categoryRepo.watchAll(),
-                builder: (context, catSnapshot) {
-                  final categories = catSnapshot.data ?? const <Category>[];
-                  String name(CategorySlice slice) {
-                    if (slice.isOther) return '其他';
-                    for (final c in categories) {
-                      if (c.id == slice.categoryId) return c.name;
-                    }
-                    return '未分类';
-                  }
+          ],
+        ),
+        const SizedBox(height: 14),
+        if (slices.isEmpty)
+          Text('今天还没有支出', style: _Text.body)
+        else ...[
+          _StackedBar(slices: slices),
+          const SizedBox(height: 12),
+          StreamBuilder<List<Category>>(
+            stream: categoryRepo.watchAll(),
+            builder: (context, catSnapshot) {
+              final categories = catSnapshot.data ?? const <Category>[];
+              String nameOf(CategorySlice slice) {
+                if (slice.isOther) return '其他';
+                for (final c in categories) {
+                  if (c.id == slice.categoryId) return c.name;
+                }
+                return '未分类';
+              }
 
-                  return Row(
-                    children: [
-                      _Donut(total: total, slices: slices),
-                      const SizedBox(width: AppSpacing.l),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            for (final slice in slices)
-                              _LegendRow(
-                                label: name(slice),
-                                cents: slice.cents,
-                                color: AppColors.chartSliceColor(
-                                  slice.colorIndex,
-                                  neutral: slice.isOther,
-                                ),
-                              ),
-                          ],
-                        ),
+              return Row(
+                children: [
+                  for (var i = 0; i < slices.length; i++) ...[
+                    if (i > 0) const SizedBox(width: AppSpacing.s),
+                    Flexible(
+                      child: _LegendItem(
+                        name: nameOf(slices[i]),
+                        cents: slices[i].cents,
+                        color: AppColors.analysisStackColor(i),
                       ),
-                    ],
-                  );
-                },
+                    ),
+                  ],
+                ],
+              );
+            },
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Hairline stacked bar: slice widths follow amounts, 2dp canvas gaps keep the
+/// bands readable without borders.
+class _StackedBar extends StatelessWidget {
+  const _StackedBar({required this.slices});
+
+  final List<CategorySlice> slices;
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(AppRadius.stack),
+      child: SizedBox(
+        height: AppSpacing.analysisStackHeight,
+        child: Row(
+          children: [
+            for (var i = 0; i < slices.length; i++)
+              Expanded(
+                flex: slices[i].cents <= 0 ? 1 : slices[i].cents,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.analysisStackColor(i),
+                    border: i == slices.length - 1
+                        ? null
+                        : const Border(
+                            right: BorderSide(
+                              color: AppColors.canvas,
+                              width: 2,
+                            ),
+                          ),
+                  ),
+                ),
               ),
           ],
         ),
@@ -738,93 +925,162 @@ class _TodayDonutCard extends ConsumerWidget {
   }
 }
 
-/// Donut ring (outer Ø104, ring width 14) with the total in the hole.
-class _Donut extends StatelessWidget {
-  const _Donut({required this.total, required this.slices});
-
-  final int total;
-  final List<CategorySlice> slices;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SizedBox(
-      width: 104,
-      height: 104,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          PieChart(
-            PieChartData(
-              sectionsSpace: 2,
-              centerSpaceRadius: 38, // 52 - 14 ring = Ø104 outer.
-              sections: [
-                for (final slice in slices)
-                  PieChartSectionData(
-                    value: slice.cents.toDouble(),
-                    color: AppColors.chartSliceColor(
-                      slice.colorIndex,
-                      neutral: slice.isOther,
-                    ),
-                    radius: 14,
-                    showTitle: false,
-                  ),
-              ],
-            ),
-          ),
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text('合计', style: theme.textTheme.bodySmall),
-              Text(
-                '¥${_money(total)}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  fontSize: AppFont.bodySm,
-                  color: AppColors.ink,
-                  fontFeatures: AppFont.tabularFigures,
-                ),
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// One legend row: colour dot + name + right-aligned tabular amount.
-class _LegendRow extends StatelessWidget {
-  const _LegendRow({
-    required this.label,
+/// Colour dot + category + amount, one per slice.
+class _LegendItem extends StatelessWidget {
+  const _LegendItem({
+    required this.name,
     required this.cents,
     required this.color,
   });
 
-  final String label;
+  final String name;
   final int cents;
   final Color color;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 6,
+          height: 6,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: _Text.smallLine,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          MoneyFormat.yuan(cents),
+          maxLines: 1,
+          style: _Text.smallLine.copyWith(
+            color: AppColors.ink,
+            fontWeight: FontWeight.w500,
+            fontFeatures: AppFont.tabularFigures,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// AI slot. The analysis pipeline (T-16) lands on main; this page shows the
+/// shape the section will take until that merge supplies the sentences.
+class _AiBlock extends StatelessWidget {
+  const _AiBlock({
+    required this.month,
+    required this.isCurrentMonth,
+    required this.onOpenAi,
+  });
+
+  final DateTime month;
+  final bool isCurrentMonth;
+  final VoidCallback? onOpenAi;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Text('AI 建议', style: _Text.sectionTitle),
+            const Spacer(),
+            Text(
+              isCurrentMonth ? '待接入' : '${month.month} 月',
+              style: _Text.smallLine,
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Container(
+          padding: const EdgeInsets.only(top: 14),
+          decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: AppColors.hairline)),
+          ),
+          child: Text(
+            isCurrentMonth
+                ? '接上 AI 服务商后，这里会显示本月分析。'
+                : '${month.month} 月没有生成过分析。分析只对当下生成的月份保存。',
+            style: _Text.body,
+          ),
+        ),
+        if (onOpenAi != null) ...[
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TouchedScale(
+                onTap: onOpenAi,
+                pressedScale: 0.96,
+                pressDuration: AppMotion.pressFast,
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 4),
+                  child: Text(
+                    '去 AI 页',
+                    key: Key('home_ai_link'),
+                    style: TextStyle(
+                      fontFamily: AppFont.sansFamily,
+                      fontSize: 13,
+                      height: 18 / 13,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.inkSecondary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// A finished month ends with a way out: the month is over, the detail list is
+/// where the records live.
+class _HistoryFoot extends StatelessWidget {
+  const _HistoryFoot({required this.month, required this.onDetail});
+
+  final DateTime month;
+  final VoidCallback onDetail;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(top: AppSpacing.analysisAiGap),
+      padding: const EdgeInsets.only(top: 16),
+      decoration: const BoxDecoration(
+        border: Border(top: BorderSide(color: AppColors.hairline)),
+      ),
       child: Row(
         children: [
-          Container(width: 6, height: 6, color: color),
-          const SizedBox(width: AppSpacing.s),
-          Expanded(
-            child: Text(
-              label,
-              style: theme.textTheme.bodySmall?.copyWith(color: AppColors.ink),
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-          Text(
-            '¥${_money(cents)}',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: AppColors.ink,
-              fontFeatures: AppFont.tabularFigures,
+          Text('${month.month} 月已结束', style: _Text.foot),
+          const Spacer(),
+          TouchedScale(
+            onTap: onDetail,
+            pressedScale: 0.96,
+            pressDuration: AppMotion.pressFast,
+            child: const Padding(
+              padding: EdgeInsets.fromLTRB(8, 8, 0, 8),
+              child: Text(
+                '去明细',
+                key: Key('home_history_detail'),
+                style: TextStyle(
+                  fontFamily: AppFont.sansFamily,
+                  fontSize: 13,
+                  height: 19 / 13,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.inkSecondary,
+                ),
+              ),
             ),
           ),
         ],
@@ -833,29 +1089,169 @@ class _LegendRow extends StatelessWidget {
   }
 }
 
-/// AI slot: layout reserved for M2.0, deliberately without fake content.
-class _AiCard extends StatelessWidget {
-  const _AiCard();
+/// Month-end settlement (T-25): the amount is the month's actual net balance,
+/// never the planned savings target. Two decisions only.
+class _SavingsBlock extends StatelessWidget {
+  const _SavingsBlock({
+    required this.month,
+    required this.savings,
+    required this.onConfirm,
+    required this.onSkip,
+  });
+
+  final DateTime month;
+  final MonthSavings savings;
+  final VoidCallback? onConfirm;
+  final VoidCallback? onSkip;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.m),
-        child: Row(
+    return Column(
+      key: const Key('home_savings_card'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
           children: [
-            const Icon(Icons.auto_awesome, color: AppColors.inkSecondary, size: 18),
-            const SizedBox(width: AppSpacing.s),
-            Expanded(
-              child: Text('AI 分析与建议', style: theme.textTheme.titleMedium),
-            ),
-            Text('M2.0 上线', style: theme.textTheme.bodySmall),
+            const Text('本月实际存款', style: _Text.sectionTitle),
+            const Spacer(),
+            Text('${month.month} 月', style: _Text.smallLine),
           ],
         ),
-      ),
+        const SizedBox(height: 6),
+        Text(
+          MoneyFormat.yuan(savings.netCents),
+          style: const TextStyle(
+            fontFamily: AppFont.sansFamily,
+            fontSize: AppFont.bigNumber,
+            height: AppFont.bigNumberLine / AppFont.bigNumber,
+            fontWeight: FontWeight.w600,
+            color: AppColors.ink,
+            fontFeatures: AppFont.tabularFigures,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text('按结余存成资产「${SavingsPlan.assetName(month)}」', style: _Text.body),
+        const SizedBox(height: 4),
+        Text(
+          '保底 ${MoneyFormat.yuan(savings.baselineIncomeCents)} · '
+          '临时 ${MoneyFormat.yuan(savings.tempIncomeCents)} · '
+          '支出 ${MoneyFormat.yuan(savings.expenseCents)}',
+          key: const Key('home_savings_breakdown'),
+          style: _Text.basis,
+        ),
+        const SizedBox(height: AppSpacing.m),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                key: const Key('savings_confirm'),
+                onPressed: onConfirm,
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  foregroundColor: AppColors.goldAccent,
+                  side: const BorderSide(color: AppColors.goldLine),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(AppRadius.recordPill),
+                  ),
+                  textStyle: const TextStyle(
+                    fontFamily: AppFont.sansFamily,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                child: const Text('存进资产'),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: TextButton(
+                key: const Key('savings_skip'),
+                onPressed: onSkip,
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  foregroundColor: AppColors.inkSecondary,
+                  textStyle: const TextStyle(
+                    fontFamily: AppFont.sansFamily,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                child: const Text('这个月不存'),
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
+}
+
+/// Shared text styles for this page. Values come from tokens; keeping them in
+/// one place stops the ledger from drifting line by line.
+abstract final class _Text {
+  static const TextStyle eyebrow = TextStyle(
+    fontFamily: AppFont.sansFamily,
+    fontSize: AppFont.eyebrow,
+    height: 16 / 12,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0.2,
+    color: AppColors.inkSecondary,
+  );
+
+  static const TextStyle ledgerLabel = TextStyle(
+    fontFamily: AppFont.sansFamily,
+    fontSize: AppFont.ledgerLabel,
+    height: 14 / 11,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0.2,
+    color: AppColors.inkSecondary,
+  );
+
+  static const TextStyle ledgerValue = TextStyle(
+    fontFamily: AppFont.sansFamily,
+    fontSize: AppFont.ledgerValue,
+    height: 18 / 13,
+    fontWeight: FontWeight.w500,
+    color: AppColors.ink,
+    fontFeatures: AppFont.tabularFigures,
+  );
+
+  static const TextStyle smallLine = TextStyle(
+    fontFamily: AppFont.sansFamily,
+    fontSize: AppFont.smallLine,
+    height: 16 / 12,
+    color: AppColors.inkSecondary,
+  );
+
+  static const TextStyle foot = TextStyle(
+    fontFamily: AppFont.sansFamily,
+    fontSize: 13,
+    height: 19 / 13,
+    color: AppColors.inkSecondary,
+  );
+
+  static const TextStyle body = TextStyle(
+    fontFamily: AppFont.sansFamily,
+    fontSize: AppFont.aiBody,
+    height: AppFont.aiBodyLine / AppFont.aiBody,
+    color: AppColors.inkSecondary,
+  );
+
+  static const TextStyle basis = TextStyle(
+    fontFamily: AppFont.sansFamily,
+    fontSize: AppFont.basis,
+    height: AppFont.basisLine / AppFont.basis,
+    color: AppColors.inkSecondary,
+  );
+
+  static const TextStyle sectionTitle = TextStyle(
+    fontFamily: AppFont.serifFamily,
+    fontSize: AppFont.sectionTitle,
+    height: AppFont.sectionTitleLine / AppFont.sectionTitle,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0.2,
+    color: AppColors.ink,
+  );
 }
 
 /// Monthly budget entry sheet: income + planned savings, with "reuse last month".
@@ -880,14 +1276,18 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
   @override
   void initState() {
     super.initState();
-    _income = TextEditingController(text: _yuanText(widget.current?.incomeCents));
-    _savings =
-        TextEditingController(text: _yuanText(widget.current?.savingsTargetCents));
+    _income = TextEditingController(
+      text: _yuanText(widget.current?.incomeCents),
+    );
+    _savings = TextEditingController(
+      text: _yuanText(widget.current?.savingsTargetCents),
+    );
     _loadPrevious();
   }
 
-  static String _yuanText(int? cents) =>
-      cents == null ? '' : (cents / 100).toStringAsFixed(cents % 100 == 0 ? 0 : 2);
+  static String _yuanText(int? cents) => cents == null
+      ? ''
+      : (cents / 100).toStringAsFixed(cents % 100 == 0 ? 0 : 2);
 
   Future<void> _loadPrevious() async {
     final prev = DateTime(widget.month.year, widget.month.month - 1, 1);
@@ -941,8 +1341,10 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('${widget.month.year} 年 ${widget.month.month} 月预算',
-              style: Theme.of(context).textTheme.titleLarge),
+          Text(
+            '${widget.month.year} 年 ${widget.month.month} 月预算',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
           const SizedBox(height: AppSpacing.m),
           TextField(
             key: const Key('budget_income'),
@@ -962,8 +1364,9 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
             children: [
               TextButton(
                 key: const Key('budget_reuse_previous'),
-                onPressed:
-                    (!_loadingPrevious && _previous != null) ? _reusePrevious : null,
+                onPressed: (!_loadingPrevious && _previous != null)
+                    ? _reusePrevious
+                    : null,
                 child: const Text('沿用上月数值'),
               ),
               const Spacer(),
@@ -978,19 +1381,4 @@ class _BudgetSheetState extends ConsumerState<_BudgetSheet> {
       ),
     );
   }
-}
-
-/// Formats integer cents as yuan, trimming trailing zeros (8640 -> 86.4).
-String _money(int cents) {
-  final negative = cents < 0;
-  final abs = cents.abs();
-  final String text;
-  if (abs % 100 == 0) {
-    text = (abs ~/ 100).toString();
-  } else if (abs % 10 == 0) {
-    text = (abs / 100).toStringAsFixed(1);
-  } else {
-    text = (abs / 100).toStringAsFixed(2);
-  }
-  return negative ? '-$text' : text;
 }

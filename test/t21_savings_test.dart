@@ -386,8 +386,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('home_savings_card')), findsOneWidget);
       expect(find.text('本月实际存款'), findsOneWidget);
-      expect(find.textContaining('按结余 \u00a52200 存成资产'), findsOneWidget);
-      expect(find.text('保底 \u00a53000 \u00b7 临时 \u00a5200 \u00b7 支出 \u00a51000'),
+      expect(
+          find.textContaining('按结余存成资产「${SavingsPlan.assetName(past)}」'),
+          findsOneWidget);
+      expect(
+          find.text(
+              '保底 \u00a53,000.00 \u00b7 临时 \u00a5200.00 \u00b7 支出 \u00a51,000.00'),
           findsOneWidget);
       expect(find.text('存进资产'), findsOneWidget);
       expect(find.text('这个月不存'), findsOneWidget);

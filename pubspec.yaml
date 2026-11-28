@@ -111,6 +111,21 @@ flutter:
           weight: 500
         - asset: fonts/MiSans-Demibold.ttf
           weight: 600
+    # UI rework P0: Inter carries Latin UI text, Noto Serif SC carries the
+    # Chinese serif headings and AI lead sentences. Both are SIL OFL 1.1,
+    # subset by tool/subset_ui_fonts.py (sources and licences below).
+    - family: Inter
+      fonts:
+        - asset: fonts/Inter-Regular.ttf
+          weight: 400
+        - asset: fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: fonts/Inter-SemiBold.ttf
+          weight: 600
+    - family: NotoSerifSC
+      fonts:
+        - asset: fonts/NotoSerifSC-Medium.ttf
+          weight: 500
 
   # To add custom fonts to your application, add a fonts section here,
   # in this "flutter" section. Each entry in this list should have a

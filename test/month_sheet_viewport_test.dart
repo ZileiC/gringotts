@@ -1,54 +1,55 @@
-import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gringotts/app/app.dart';
-import 'package:gringotts/data/app_database.dart';
-import 'package:gringotts/pages/home_page.dart';
+import 'package:gringotts/ui/month_sheet.dart';
 import 'package:gringotts/ui/tokens.dart';
 
-/// T-13a part 4: the month calendar sheet on a viewport shorter than its fixed
-/// content.
+/// T-13a part 4, kept for the stats page: the month calendar sheet on a
+/// viewport shorter than its fixed content.
 ///
 /// Fixed content = padding 8 + handle 4 + gap 16 + year row 48 + gap 16 +
-/// 4x52dp rows with 3x6dp gaps (226) + padding 24 = 342dp. T-12c removed the
-/// default 9/16 modal cap, which left the boundary "viewport shorter than
-/// 342dp overflows"; the sheet now scrolls instead, keeping the 52dp cell
-/// (>= the 48dp touch minimum) and every month reachable.
+/// 4x52dp rows with 3x6dp gaps (226) + padding 24 = 342dp. The sheet scrolls
+/// instead of overflowing, keeping the 52dp cell (>= the 48dp touch minimum)
+/// and every month reachable. The sheet is hosted directly here so the test
+/// measures the component, not the page that happens to open it.
 void main() {
   /// The sheet's height when nothing has to scroll (DESIGN_MAIN section 3.1).
   const sheetHeight = 342.0;
 
-  late AppDatabase db;
+  final picked = ValueNotifier<DateTime?>(null);
 
-  setUp(() async {
-    db = AppDatabase(NativeDatabase.memory());
-    final migrator = db.createMigrator();
-    await migrator.createAll();
-    await db.migration.onCreate(migrator);
-  });
+  setUp(() => picked.value = null);
 
-  tearDown(() async => db.close());
-
-  /// drift's StreamQueryStore schedules a 0ms close timer when the last stream
-  /// is cancelled; flutter_test unmounts after the body with a bare pump().
   Future<void> disposeTree(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
   }
 
+  Widget host() => MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => Center(
+              child: TextButton(
+                key: const Key('open_sheet'),
+                onPressed: () => showMonthSheet(
+                  context,
+                  selected: DateTime.now(),
+                  onSelected: (month) => picked.value = month,
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      );
+
   Future<void> openSheetAt(WidgetTester tester, Size logical) async {
     tester.view.devicePixelRatio = 1.0;
     tester.view.physicalSize = logical;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [databaseProvider.overrideWithValue(db)],
-        child: MaterialApp(theme: buildAppTheme(), home: const HomePage()),
-      ),
-    );
+    await tester.pumpWidget(host());
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('home_month_button')));
+    await tester.tap(find.byKey(const Key('open_sheet')));
     await tester.pumpAndSettle();
   }
 
@@ -92,11 +93,6 @@ void main() {
       final position = sheetScroll(tester);
       expect(position.maxScrollExtent, closeTo(expectedScroll, 1.0),
           reason: '${entry.key}: the grid scrolls by the shortfall only');
-      // ignore: avoid_print
-      print('T13A_VIEWPORT size=${entry.value.width.toInt()}x'
-          '${entry.value.height.toInt()} sheet=${sheet.height.toStringAsFixed(1)} '
-          'cell=${tester.getSize(find.byKey(const Key('month_sheet_cell_1'))).height.toStringAsFixed(1)} '
-          'max_scroll=${position.maxScrollExtent.toStringAsFixed(1)}');
 
       // Dismissal stays available at every size. A sheet shorter than the
       // viewport leaves the barrier tappable above it; when the viewport is at
@@ -107,13 +103,15 @@ void main() {
       if (sheet.height < entry.value.height) {
         await tester.tapAt(const Offset(10, 10)); // barrier above the sheet
         await tester.pumpAndSettle();
+        expect(picked.value, isNull,
+            reason: 'dismissing the sheet selects nothing');
       } else {
         final cell = find.byKey(Key('month_sheet_cell_${now.month}'));
         await tester.ensureVisible(cell);
         await tester.pumpAndSettle();
         await tester.tap(cell);
         await tester.pumpAndSettle();
-        expect(find.text('${now.year} 年 ${now.month} 月'), findsOneWidget,
+        expect(picked.value, DateTime(now.year, now.month, 1),
             reason: 'the in-grid selection still closes the sheet');
       }
       expect(find.byKey(const Key('home_month_sheet')), findsNothing);
@@ -142,8 +140,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('home_month_sheet')), findsNothing);
-    expect(find.text('${DateTime.now().year - 1} 年 12 月'), findsOneWidget,
-        reason: 'the scrolled month is the one the home page shows');
+    expect(picked.value, DateTime(DateTime.now().year - 1, 12, 1),
+        reason: 'the scrolled month is the one that gets picked');
     expect(tester.takeException(), isNull);
     await disposeTree(tester);
   });

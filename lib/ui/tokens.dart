@@ -16,8 +16,14 @@ abstract final class AppColors {
   /// Interactive gold on dark surfaces (brighter, WCAG-AA on canvas).
   static const Color goldAccent = Color(0xFFE3C36B);
 
-  /// Pressed state / gradient deep end.
-  static const Color goldDeep = Color(0xFF9C7A24);
+  /// Gradient deep end (UI rework: the hero gold runs light, not dark).
+  static const Color goldDeep = Color(0xFFC9A54E);
+
+  /// Gold border on active/hover surfaces (UI rework P0).
+  static const Color goldLine = Color(0xFFA08A4E);
+
+  /// Slightly lifted border used by the month popover and record pill.
+  static const Color edgeLight = Color(0xFF2C2719);
 
   /// Gold-tinted container behind selected chips and badges.
   static const Color goldContainer = Color(0xFF2A2314);
@@ -33,16 +39,16 @@ abstract final class AppColors {
   static const Color canvas = Color(0xFF0C0B09);
 
   /// Card and list-item surface.
-  static const Color surface = Color(0xFF14120E);
+  static const Color surface = Color(0xFF17140F);
 
   /// Keypad keys and raised components.
-  static const Color elevated = Color(0xFF1D1A13);
+  static const Color elevated = Color(0xFF201C15);
 
   /// Sheets and dialog surface.
-  static const Color overlay = Color(0xFF262117);
+  static const Color overlay = Color(0xFF2A2418);
 
   /// Hairline borders and dividers (warm gray-gold, NOT gold).
-  static const Color hairline = Color(0xFF2C271C);
+  static const Color hairline = Color(0xFF1E1B15);
 
   // Text system (warm whites; never pure #FFF).
   /// Primary text.
@@ -99,6 +105,20 @@ abstract final class AppColors {
       ? neutralChartScale[index % neutralChartScale.length]
       : chartColor(index);
 
+  /// Analysis stacked bar ramp (UI rework P0): the first, largest slice takes
+  /// the brightest gold and the ramp darkens with rank. Separate from
+  /// [chartPalette] on purpose - the statistics pie and its legend keep the
+  /// shared palette order, while the analysis stack reads left to right.
+  static const List<Color> analysisStackScale = <Color>[
+    Color(0xFFE3C36B),
+    Color(0xFFC9A54E),
+    Color(0xFF9C7A24),
+  ];
+
+  /// Deterministic stack colour for slice [index].
+  static Color analysisStackColor(int index) =>
+      analysisStackScale[index % analysisStackScale.length];
+
   // Backwards-compatible aliases used across existing pages.
   /// Deprecated alias for [surface].
   static const Color surfaceBlack = canvas;
@@ -140,11 +160,9 @@ abstract final class AppSpacing {
 
   /// Record key (DESIGN_MAIN section 8.2): a 36pt visual ring inside a 48x48
   /// transparent hit target, with the vector plus drawn at 16x16.
-  static const double recordKeyVisual = 36;
-  static const double recordKeyHit = 48;
-  static const double recordRingStroke = 1.25;
-  static const double recordPlusSize = 16;
-  static const double recordPlusStroke = 1.75;
+  ///
+  /// UI rework P0 replaced the ring with the 记一笔 pill; the geometry lives
+  /// on [analysisRecordHeight] and [analysisIconHit].
 
   /// Bottom tab line icons (DESIGN_MAIN section 8.3): 20x20, 1.25pt stroke.
   static const double tabIconSize = 20;
@@ -194,17 +212,60 @@ abstract final class AppSpacing {
 
   /// Speed-entry page vertical padding.
   static const double entryPagePadV = 11;
+
+  // Analysis page (B ledger layout, UI rework P0).
+  /// Page horizontal gutter: 24, wider than the card pages, so the ledger
+  /// lines have air instead of container edges.
+  static const double analysisPadH = 24;
+
+  /// Content top padding under the fixed 56dp top bar.
+  static const double analysisTop = 28;
+
+  /// Gap before the month progress block.
+  static const double analysisSectionGap = 36;
+
+  /// Gap before the AI block.
+  static const double analysisAiGap = 28;
+
+  /// Hairline gap preceding the hero ledger row.
+  static const double analysisLedgerGap = 18;
+
+  /// Padding between the ledger hairline and its labels.
+  static const double analysisLedgerPadTop = 14;
+
+  /// Analysis stacked bar height.
+  static const double analysisStackHeight = 10;
+
+  /// Day ruler height (the today tick is the tallest at 12).
+  static const double analysisRulerHeight = 12;
+
+  /// Bottom whitespace above the tab bar.
+  static const double analysisTail = 24;
+
+  /// Analysis top bar height and its controls.
+  static const double analysisTopBar = 56;
+  static const double analysisRecordHeight = 36;
+  static const double analysisIconHit = 44;
 }
 
 /// Motion durations shared by the T-14b chrome (DESIGN_MAIN sections 8.2-8.3).
 abstract final class AppMotion {
-  /// Record key: the ring interior fades in goldContainer on press, once
-  /// (120ms). reduce-motion keeps the colour change but drops the fade.
-  static const Duration recordPressFade = Duration(milliseconds: 120);
-
   /// Bottom tab: the gold indicator slides to the selected tab (180ms).
   /// reduce-motion switches without displacement.
   static const Duration tabIndicator = Duration(milliseconds: 180);
+
+  // UI rework P0 (analysis page).
+  /// Month switch: the page crossfades when the selected month changes.
+  static const Duration monthFade = Duration(milliseconds: 260);
+
+  /// Month popover entrance (scale 0.96 + 4dp rise).
+  static const Duration popoverIn = Duration(milliseconds: 180);
+
+  /// Month caret half-turn while the popover is open.
+  static const Duration caretTurn = Duration(milliseconds: 180);
+
+  /// Press feedback scale on top-bar controls.
+  static const Duration pressFast = Duration(milliseconds: 90);
 }
 
 /// Corner radius scale.
@@ -217,6 +278,19 @@ abstract final class AppRadius {
   /// Keypad key corner radius (T-11 section 4.2: softer than a card, more
   /// restrained than a pill - "soft slate", not a toy key).
   static const double key = 17;
+
+  // Analysis page / UI rework P0.
+  /// Month popover panel.
+  static const double popover = 16;
+
+  /// 记一笔 pill in the analysis top bar.
+  static const double recordPill = 10;
+
+  /// Month popover cell.
+  static const double popoverCell = 8;
+
+  /// Analysis stacked bar.
+  static const double stack = 2;
 }
 
 /// Gradients. DESIGN_MAIN.md section 7 caps gold-gradient definitions at four
@@ -263,6 +337,49 @@ abstract final class AppFont {
   // reserved for brand moments.
   /// Family name declared in pubspec.yaml (fonts/MiSans-*.ttf).
   static const String uiFamily = 'MiSans';
+
+  /// Latin UI family (UI rework P0): Inter, bundled at 400 / 500 / 600.
+  /// Chinese falls back to the system Noto Sans CJK, never a bundled 2MB face.
+  static const String sansFamily = 'Inter';
+
+  /// Chinese serif family: Noto Serif SC Medium, subset to GB2312.
+  static const String serifFamily = 'NotoSerifSC';
+
+  /// Brand serif number family (DESIGN_MAIN section 6/7 moments).
+  static const String numberFamily = 'PlayfairDisplay';
+
+  // Analysis page (B ledger layout, UI rework P0).
+  /// Hero allowance number: Playfair 600 / 64.
+  static const double heroNumber = 64;
+  static const double heroLine = 66;
+
+  /// The small label above the hero number.
+  static const double eyebrow = 12;
+
+  /// Ledger sub-line label / value.
+  static const double ledgerLabel = 11;
+  static const double ledgerValue = 13;
+
+  /// One-line meta text (progress line, section counter).
+  static const double smallLine = 12;
+
+  /// Month spend figure.
+  static const double bigNumber = 24;
+  static const double bigNumberLine = 28;
+
+  /// Serif section heading (今日支出 / AI 建议).
+  static const double sectionTitle = 21;
+  static const double sectionTitleLine = 28;
+
+  /// AI suggestion lead in serif.
+  static const double aiLead = 20;
+  static const double aiLeadLine = 28;
+
+  /// AI suggestion body and its evidence line.
+  static const double aiBody = 15;
+  static const double aiBodyLine = 24;
+  static const double basis = 12;
+  static const double basisLine = 18;
 
   /// Bottom tab label: 12 / +0.08em tracking (0.96 logical px at 12).
   static const double tabLabel = 12;

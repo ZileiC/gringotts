@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:gringotts/app/app.dart';
 import 'package:gringotts/data/app_database.dart';
 import 'package:gringotts/data/repositories/budget_repository.dart';
@@ -9,6 +9,7 @@ import 'package:gringotts/domain/models.dart';
 import 'package:gringotts/domain/seed_ids.dart';
 import 'package:gringotts/pages/home_page.dart';
 import 'package:gringotts/services/budget_engine.dart';
+import 'package:gringotts/ui/money_format.dart';
 import 'package:gringotts/ui/tokens.dart';
 
 class _FakeBudgetRepository implements BudgetRepository {
@@ -114,13 +115,24 @@ class _FakeTransactionRepository implements TransactionRepository {
       throw UnimplementedError();
 
   @override
-  Future<int> confirmedExpenseCentsInRange(DateTime start, DateTime end) async => 0;
+  Future<int> confirmedExpenseCentsInRange(DateTime start, DateTime end) async =>
+      0;
 
   @override
   Future<int> softDelete(String id) => throw UnimplementedError();
 
   @override
   Future<int> restore(String id) => throw UnimplementedError();
+}
+
+/// Pins the shared month so the history branch is reachable in any year.
+class _FixedSelectedMonth extends SelectedMonth {
+  _FixedSelectedMonth(this.month);
+
+  final DateTime month;
+
+  @override
+  DateTime build() => month;
 }
 
 Category _cat(String id, String name) => Category(
@@ -136,7 +148,6 @@ Category _cat(String id, String name) => Category(
 Transaction _tx({
   required int amountCents,
   String? categoryId,
-  bool isDraft = false,
   DateTime? occurredAt,
 }) {
   final at = occurredAt ?? DateTime.now();
@@ -148,7 +159,7 @@ Transaction _tx({
     merchant: null,
     note: null,
     occurredAt: at,
-    isDraft: isDraft,
+    isDraft: false,
     source: TransactionSource.manual,
     createdAt: at,
     updatedAt: at,
@@ -156,15 +167,19 @@ Transaction _tx({
   );
 }
 
-BudgetMonth _budget({required int incomeCents, required int savingsTargetCents}) {
-  final now = DateTime.now();
+BudgetMonth _budget({
+  required int incomeCents,
+  required int savingsTargetCents,
+  DateTime? month,
+}) {
+  final at = month ?? DateTime.now();
   return BudgetMonth(
     id: 'b',
-    yearMonth: BudgetEngine.monthKey(now),
+    yearMonth: BudgetEngine.monthKey(at),
     incomeCents: incomeCents,
     savingsTargetCents: savingsTargetCents,
-    createdAt: now,
-    updatedAt: now,
+    createdAt: at,
+    updatedAt: at,
     deletedAt: null,
   );
 }
@@ -173,30 +188,26 @@ Widget harness({
   BudgetMonth? budget,
   List<Transaction> transactions = const [],
   List<Category> categories = const [],
-}) =>
-    ProviderScope(
-      overrides: [
-        budgetRepositoryProvider.overrideWithValue(_FakeBudgetRepository(budget)),
-        transactionRepositoryProvider.overrideWithValue(
-            _FakeTransactionRepository(transactions)),
-        categoryRepositoryProvider
-            .overrideWithValue(_FakeCategoryRepository(categories)),
-      ],
-      child: MaterialApp(
-        theme: buildAppTheme(),
-        home: const HomePage(),
-      ),
-    );
-
-/// Text colour of a month cell: the disabled (future) state uses the muted
-/// token, the selection is gold, every selectable month keeps primary ink.
-Color? cellTextColor(WidgetTester tester, int month) => tester
-    .widget<Text>(find.descendant(
-      of: find.byKey(Key('month_sheet_cell_$month')),
-      matching: find.byType(Text),
-    ))
-    .style
-    ?.color;
+  DateTime? selectedMonth,
+}) {
+  final overrides = [
+    budgetRepositoryProvider.overrideWithValue(_FakeBudgetRepository(budget)),
+    transactionRepositoryProvider
+        .overrideWithValue(_FakeTransactionRepository(transactions)),
+    categoryRepositoryProvider
+        .overrideWithValue(_FakeCategoryRepository(categories)),
+    if (selectedMonth != null)
+      selectedMonthProvider
+          .overrideWith(() => _FixedSelectedMonth(selectedMonth)),
+  ];
+  return ProviderScope(
+    overrides: overrides,
+    child: MaterialApp(
+      theme: buildAppTheme(),
+      home: const HomePage(),
+    ),
+  );
+}
 
 void main() {
   final categories = [
@@ -208,78 +219,86 @@ void main() {
     _cat(categoryIdStudy, '学习'),
   ];
 
-  testWidgets('no budget -> onboarding card + empty donut, month button present',
+  testWidgets('no budget -> setup block, month and budget entries, empty today',
       (tester) async {
     await tester.pumpWidget(harness(categories: categories));
     await tester.pumpAndSettle();
 
     expect(find.text('先设置本月预算'), findsOneWidget);
-    expect(find.text('今天还没有支出'), findsOneWidget,
-        reason: 'empty donut shows one line, not an empty ring');
-    // T-12c Part D: the month title is a button; the ‹ › arrows are gone.
+    expect(find.byKey(const Key('home_set_budget')), findsOneWidget);
+    expect(find.text('今天还没有支出'), findsOneWidget);
     expect(find.byKey(const Key('home_month_button')), findsOneWidget);
     expect(find.byKey(const Key('home_budget_entry')), findsOneWidget);
+    // The redesign retired the old arrow controls.
     expect(find.byKey(const Key('home_month_prev')), findsNothing);
     expect(find.byKey(const Key('home_month_next')), findsNothing);
   });
 
-  testWidgets('budget set -> hero shows derived live quota', (tester) async {
+  testWidgets('budget set -> hero allowance, four-figure ledger, month progress',
+      (tester) async {
     final budget = _budget(incomeCents: 500000, savingsTargetCents: 200000);
     await tester.pumpWidget(harness(budget: budget, categories: categories));
     await tester.pumpAndSettle();
 
-    final now = DateTime.now();
     final snapshot = BudgetEngine.compute(
       budget: budget,
       transactions: const [],
-      now: now,
+      now: DateTime.now(),
     );
-    expect(find.textContaining("今天还能花"), findsOneWidget);
-    expect(find.textContaining('基准 ¥${_money(snapshot.fixedDailyCents!)}/天'),
-        findsOneWidget);
+    expect(find.text('今天还能花'), findsOneWidget);
+    expect(
+      find.text(MoneyFormat.yuan(snapshot.todayRemainingCents!)),
+      findsWidgets,
+      reason: 'the hero counts up to the live allowance',
+    );
+    // DESIGN_MAIN section 3.2, B layout: 今日已花 / 基准 / 剩余 / 剩 N 天.
+    for (final label in const ['今日已花', '基准/天', '剩余', '还剩']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(find.text('${snapshot.remainingDays} 天'), findsWidgets);
+    expect(find.text('本月已花'), findsOneWidget);
+    expect(
+      find.text('已用 ${MoneyFormat.percent(snapshot.spentCents, snapshot.budgetCents!)}'),
+      findsOneWidget,
+    );
     expect(find.text('先设置本月预算'), findsNothing);
   });
 
-  testWidgets('T-15c hero sub-line: four items, and a history month shows the baseline',
+  testWidgets('history month -> baseline hero, 已结束 foot, 去明细 exit',
       (tester) async {
-    final budget = _budget(incomeCents: 140000, savingsTargetCents: 0);
-    await tester.pumpWidget(harness(budget: budget, categories: categories));
-    await tester.pumpAndSettle();
+    // Tall surface: the history page ends with the footer, which a lazy list
+    // only builds once it is inside the viewport.
+    tester.view.devicePixelRatio = 1.0;
+    tester.view.physicalSize = const Size(400, 1600);
+    addTearDown(tester.view.reset);
 
-    final snapshot = BudgetEngine.compute(
-      budget: budget,
-      transactions: const <Transaction>[],
-      now: DateTime.now(),
-    );
-    expect(snapshot.todayQuotaCents, isNotNull);
-    // DESIGN_MAIN section 3.2: 今日已花 / 基准 / 剩余 / 剩 N 天, none omitted.
-    expect(
-        find.textContaining('今日已花 \u00a5${_money(snapshot.todaySpentCents)}'),
-        findsOneWidget);
-    expect(
-        find.textContaining('基准 \u00a5${_money(snapshot.fixedDailyCents!)}/天'),
-        findsOneWidget);
-    expect(find.textContaining('剩余 \u00a5${_money(snapshot.remainingCents!)}'),
-        findsOneWidget);
-    expect(find.textContaining('剩 ${snapshot.remainingDays} 天'), findsOneWidget);
-
-    // Section 2.3: a history month has no 'today' -> baseline eyebrow.
     final now = DateTime.now();
-    final targetMonth = now.month == 1 ? 12 : now.month - 1;
-    await tester.tap(find.byKey(const Key('home_month_button')));
-    await tester.pumpAndSettle();
-    if (now.month == 1) {
-      await tester.tap(find.byKey(const Key('month_sheet_year_prev')));
-      await tester.pumpAndSettle();
-    }
-    await tester.tap(find.byKey(Key('month_sheet_cell_$targetMonth')));
+    final past = DateTime(now.year, now.month - 1, 1);
+    final budget = _budget(
+      incomeCents: 300000,
+      savingsTargetCents: 50000,
+      month: past,
+    );
+    await tester.pumpWidget(harness(
+      budget: budget,
+      categories: categories,
+      selectedMonth: past,
+    ));
     await tester.pumpAndSettle();
 
-    expect(find.text('本月基准日额度'), findsOneWidget);
-    expect(find.textContaining('今天还能花'), findsNothing);
+    expect(find.text('${past.month} 月基准日额度'), findsOneWidget);
+    for (final label in const ['保底收入', '临时收入', '计划存款', '结余']) {
+      expect(find.text(label), findsOneWidget);
+    }
+    expect(find.text('已结束'), findsOneWidget);
+    expect(find.text('${past.month} 月已结束'), findsOneWidget);
+    expect(find.byKey(const Key('home_history_detail')), findsOneWidget);
+    // A finished month has no today section.
+    expect(find.text('今日支出'), findsNothing);
+    expect(find.text('今天还能花'), findsNothing);
   });
 
-  testWidgets('overspend -> red state with readable over-budget copy',
+  testWidgets('overspend -> hero says 今天已超 and the foot says 超出',
       (tester) async {
     final budget = _budget(incomeCents: 100000, savingsTargetCents: 0);
     await tester.pumpWidget(harness(
@@ -289,88 +308,73 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    expect(find.text('已超支 ¥1000'), findsOneWidget);
-    // The donut legend shows the category and its amount.
+    expect(find.text('今天已超'), findsOneWidget);
+    expect(find.textContaining('超出 \u00a5'), findsOneWidget);
     expect(find.text('餐饮'), findsOneWidget);
-    expect(find.text('¥2000'), findsWidgets);
+    expect(find.text('¥2,000.00'), findsWidgets);
   });
 
-  testWidgets('budget <= 0 -> 本月预算已不可行 (not 已超支 ¥0)',
+  testWidgets('budget <= 0 -> 本月预算已不可行, never a plain overspend',
       (tester) async {
-    // Savings exceed income: the plan itself is infeasible, even with zero
-    // spending (T-10a management note, carried into T-11 as P3).
     final budget = _budget(incomeCents: 50000, savingsTargetCents: 80000);
     await tester.pumpWidget(harness(budget: budget, categories: categories));
     await tester.pumpAndSettle();
 
     expect(find.textContaining('本月预算已不可行'), findsOneWidget);
     expect(find.textContaining('已超支'), findsNothing);
-    expect(find.textContaining('基准 ¥'), findsOneWidget,
-        reason: 'the hero still renders (derived figures exist, just negative)');
+    expect(find.text('基准/天'), findsOneWidget,
+        reason: 'the hero still renders derived figures');
   });
 
-  testWidgets('month button opens the calendar sheet and switching a month works',
+  testWidgets('month popover: 12 cells, future disabled, 回到本月 returns',
       (tester) async {
     await tester.pumpWidget(harness(categories: categories));
     await tester.pumpAndSettle();
 
+    final now = DateTime.now();
     await tester.tap(find.byKey(const Key('home_month_button')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('home_month_sheet')), findsOneWidget);
+    expect(find.byKey(const Key('home_month_popover')), findsOneWidget);
+    expect(find.text('${now.year} 年'), findsOneWidget);
+    for (var month = 1; month <= 12; month++) {
+      expect(find.byKey(Key('month_popover_cell_$month')), findsOneWidget);
+    }
 
-    final now = DateTime.now();
-    final homeLabel = '${now.year} 年 ${now.month} 月';
-    expect(find.byKey(const Key('month_sheet_year')), findsOneWidget);
-    expect(find.text('${now.year}'), findsOneWidget);
-    // T-12c Part D removed the ‹ › month arrows: no residual key anywhere
-    // (the sheet's own ‹ › belong to the year row and are keyed separately).
-    expect(find.byKey(const Key('home_month_prev')), findsNothing);
-    expect(find.byKey(const Key('home_month_next')), findsNothing);
-    expect(find.text(homeLabel), findsOneWidget,
-        reason: 'the month bar shows the selected month');
-
-    // The next year is disabled: tapping does not advance the year label.
-    await tester.tap(find.byKey(const Key('month_sheet_year_next')));
-    await tester.pumpAndSettle();
-    expect(find.text('${now.year}'), findsOneWidget,
-        reason: 'future year is disabled');
-
-    // A future month in the current year is greyed out and NOT tappable: the
-    // sheet stays open and the displayed month does not move. This rebuilds
-    // the assertion that was lost with the removed future arrow.
+    // A future month is disabled: the popover stays open and nothing moves.
     if (now.month < 12) {
-      final future = now.month + 1;
-      expect(cellTextColor(tester, future),
-          AppColors.inkSecondary.withValues(alpha: 0.4),
-          reason: 'future month is muted');
-      expect(cellTextColor(tester, now.month), AppColors.goldAccent,
-          reason: 'the current month keeps the gold selection');
-      if (now.month > 1) {
-        expect(cellTextColor(tester, 1), AppColors.ink,
-            reason: 'a selectable past month keeps primary ink');
-      }
-      await tester.tap(find.byKey(Key('month_sheet_cell_$future')));
+      await tester.tap(find.byKey(Key('month_popover_cell_${now.month + 1}')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('home_month_sheet')), findsOneWidget,
-          reason: 'future month must not be selectable');
-      expect(find.text(homeLabel), findsOneWidget,
-          reason: 'a disabled month can not switch the home data');
+      expect(find.byKey(const Key('home_month_popover')), findsOneWidget);
+      expect(find.text('${now.year} 年 ${now.month} 月'), findsOneWidget);
     }
 
-    // A guaranteed past month closes the sheet and switches the home data.
-    final target = now.month == 1 ? 12 : 1;
-    final targetYear = now.month == 1 ? now.year - 1 : now.year;
-    if (now.month == 1) {
-      await tester.tap(find.byKey(const Key('month_sheet_year_prev')));
+    // A guaranteed past month closes the popover and switches the page.
+    if (now.month > 1) {
+      final target = now.month - 1;
+      await tester.tap(find.byKey(Key('month_popover_cell_$target')));
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('home_month_popover')), findsNothing);
+      expect(find.text('${now.year} 年 $target 月'), findsOneWidget);
+
+      // The exit back to the live month.
+      await tester.tap(find.byKey(const Key('home_month_button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('month_popover_this_month')));
+      await tester.pumpAndSettle();
+      expect(find.text('${now.year} 年 ${now.month} 月'), findsOneWidget);
     }
-    await tester.tap(find.byKey(Key('month_sheet_cell_$target')));
+
+    // The scrim closes the popover without switching anything.
+    await tester.tap(find.byKey(const Key('home_month_button')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('home_month_sheet')), findsNothing);
-    expect(find.text('$targetYear 年 $target 月'), findsOneWidget);
+    expect(find.byKey(const Key('home_month_popover')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('home_month_scrim')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('home_month_popover')), findsNothing);
   });
 
-  testWidgets('donut merges beyond 3 categories into 其他', (tester) async {
+  testWidgets('today stack merges beyond 3 categories into 其他',
+      (tester) async {
     final budget = _budget(incomeCents: 500000, savingsTargetCents: 200000);
     await tester.pumpWidget(harness(
       budget: budget,
@@ -392,14 +396,7 @@ void main() {
     expect(find.text('其他'), findsOneWidget);
     // Merged remainder = housing 2000 + entertainment 1000 = ¥30; shopping
     // (kept as a named slice) is also ¥30, so the amount appears twice.
-    expect(find.text('¥30'), findsNWidgets(2));
+    expect(find.text('¥30.00'), findsNWidgets(2));
+    expect(find.text('5 笔'), findsOneWidget);
   });
-}
-
-/// Mirrors the page's cents→yuan display for assertions.
-String _money(int cents) {
-  final abs = cents.abs();
-  if (abs % 100 == 0) return (abs ~/ 100).toString();
-  if (abs % 10 == 0) return (abs / 100).toStringAsFixed(1);
-  return (abs / 100).toStringAsFixed(2);
 }

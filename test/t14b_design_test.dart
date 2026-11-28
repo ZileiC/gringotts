@@ -16,6 +16,7 @@ import 'package:gringotts/pages/stats_page.dart';
 import 'package:gringotts/services/ai_key_store.dart';
 import 'package:gringotts/services/ai_providers.dart';
 import 'package:gringotts/ui/line_icons.dart';
+import 'package:gringotts/ui/motion.dart';
 import 'package:gringotts/ui/tokens.dart';
 
 /// T-14b Part B acceptance (DESIGN_MAIN section 8.5, items 1-6):
@@ -47,16 +48,27 @@ void main() {
 
   Future<void> ensureMiSansLoaded(WidgetTester tester) async {
     if (_miSansLoaded) return;
-    final loader = FontLoader('MiSans');
-    for (final name in const [
-      'MiSans-Regular.ttf',
-      'MiSans-Medium.ttf',
-      'MiSans-Demibold.ttf',
-    ]) {
-      final bytes = File('fonts/$name').readAsBytesSync();
-      loader.addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
+    final families = <String, List<String>>{
+      'MiSans': const [
+        'MiSans-Regular.ttf',
+        'MiSans-Medium.ttf',
+        'MiSans-Demibold.ttf',
+      ],
+      'Inter': const [
+        'Inter-Regular.ttf',
+        'Inter-Medium.ttf',
+        'Inter-SemiBold.ttf',
+      ],
+      'NotoSerifSC': const ['NotoSerifSC-Medium.ttf'],
+    };
+    for (final entry in families.entries) {
+      final loader = FontLoader(entry.key);
+      for (final name in entry.value) {
+        final bytes = File('fonts/$name').readAsBytesSync();
+        loader.addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
+      }
+      await loader.load();
     }
-    await loader.load();
     _miSansLoaded = true;
   }
 
@@ -135,77 +147,51 @@ void main() {
     await disposeTree(tester);
   });
 
-  testWidgets('2) record key has no text node; 36 optic inside 48 hit',
+  testWidgets('2) 记一笔 is a hairline pill with a label and a gold plus',
       (tester) async {
     await pumpShell(tester);
 
-    expect(tester.getSize(recordKey()), const Size(48, 48),
-        reason: 'transparent hit target is 48x48');
+    final pill = recordKey();
+    expect(tester.getSize(pill).height, AppSpacing.analysisRecordHeight,
+        reason: 'pill height is part of the frozen 56dp top bar');
+    expect(tester.getSize(pill).width, greaterThan(60));
     expect(
-      tester.getSize(find.byKey(const Key('home_record_key_visual'))),
-      const Size(AppSpacing.recordKeyVisual, AppSpacing.recordKeyVisual),
+      find.descendant(of: pill, matching: find.byType(Text)),
+      findsOneWidget,
+      reason: 'the redesign labels the action instead of a bare ring glyph',
     );
-    expect(
-      find.descendant(of: recordKey(), matching: find.byType(Text)),
-      findsNothing,
-      reason: 'the spec bans a font plus: no text node may exist',
+    final label = tester.widget<Text>(
+      find.descendant(of: pill, matching: find.text('记一笔')),
     );
-    expect(
-      find.descendant(of: recordKey(), matching: find.byType(EditableText)),
-      findsNothing,
+    expect(label.style?.fontFamily, AppFont.sansFamily);
+    final plus = tester.widget<Icon>(
+      find.descendant(of: pill, matching: find.byIcon(Icons.add)),
     );
+    expect(plus.color, AppColors.goldAccent);
+    expect(find.byKey(const Key('home_record_key_visual')), findsNothing,
+        reason: 'the ring visual retired with the redesign');
+
+    await disposeTree(tester);
+  });
+
+  testWidgets('2b) press beat: the pill carries the shared press scale',
+      (tester) async {
+    await pumpShell(tester);
+
+    final touch = tester.widget<TouchedScale>(
+        find.ancestor(of: recordKey(), matching: find.byType(TouchedScale)));
+    expect(touch.pressedScale, lessThan(1.0),
+        reason: 'press adds a micro scale-down');
+    expect(touch.pressDuration, AppMotion.pressFast);
     expect(
-      find.descendant(of: recordKey(), matching: find.byType(CustomPaint)),
-      findsWidgets,
-      reason: 'the plus is a vector CustomPainter',
+      find.ancestor(of: recordKey(), matching: find.byType(ScaleTransition)),
+      findsOneWidget,
     );
 
     await disposeTree(tester);
   });
 
-  testWidgets('2b) press beat: goldContainer fade + micro scale',
-      (tester) async {
-    await pumpShell(tester);
-
-    final key = recordKey();
-    final visual = find.byKey(const Key('home_record_key_visual'));
-    AnimatedContainer box() => tester.widget<AnimatedContainer>(visual);
-    expect(box().duration, AppMotion.recordPressFade);
-    expect((box().decoration as BoxDecoration).color, Colors.transparent);
-
-    final gesture = await tester.startGesture(tester.getCenter(key));
-    await tester.pump();
-    expect((box().decoration as BoxDecoration).color, AppColors.goldContainer,
-        reason: 'the pressed target fill is goldContainer');
-    expect(
-      tester
-          .widget<AnimatedScale>(
-              find.descendant(of: key, matching: find.byType(AnimatedScale)))
-          .scale,
-      lessThan(1.0),
-      reason: 'press adds a micro scale-down',
-    );
-
-    await tester.pump(const Duration(milliseconds: 60));
-    final mid = (tester
-            .widget<DecoratedBox>(find
-                .descendant(of: visual, matching: find.byType(DecoratedBox))
-                .first)
-            .decoration as BoxDecoration)
-        .color!;
-    expect(mid.a, greaterThan(0.0));
-    expect(mid.a, lessThan(1.0),
-        reason: 'the 120ms fill is mid-flight, not an instant jump');
-
-    // Cancel (not up) so the tap handler does not push the entry page.
-    await gesture.cancel();
-    await tester.pumpAndSettle();
-    expect((box().decoration as BoxDecoration).color, Colors.transparent);
-
-    await disposeTree(tester);
-  });
-
-  testWidgets('2c) reduce-motion press: colour only, no fade and no scale',
+  testWidgets('2c) reduce-motion press: no scale transition around the pill',
       (tester) async {
     tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
         const FakeAccessibilityFeatures(disableAnimations: true);
@@ -213,36 +199,15 @@ void main() {
         tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue);
 
     await pumpShell(tester);
-    final key = recordKey();
-    final visual = find.byKey(const Key('home_record_key_visual'));
-    expect(tester.widget<AnimatedContainer>(visual).duration, Duration.zero);
     expect(
-      tester
-          .widget<AnimatedScale>(
-              find.descendant(of: key, matching: find.byType(AnimatedScale)))
-          .scale,
-      1.0,
+      find.ancestor(
+          of: recordKey(), matching: find.byType(ScaleTransition)),
+      findsNothing,
+      reason: 'reduce-motion renders the pill without the scale transition',
     );
+    expect(recordKey(), findsOneWidget,
+        reason: 'the pill itself stays; only the movement is dropped');
 
-    final gesture = await tester.startGesture(tester.getCenter(key));
-    await tester.pump();
-    expect(
-      (tester.widget<AnimatedContainer>(visual).decoration as BoxDecoration)
-          .color,
-      AppColors.goldContainer,
-      reason: 'reduce-motion keeps the colour change',
-    );
-    expect(
-      tester
-          .widget<AnimatedScale>(
-              find.descendant(of: key, matching: find.byType(AnimatedScale)))
-          .scale,
-      1.0,
-      reason: 'reduce-motion drops the scale movement',
-    );
-
-    await gesture.cancel();
-    await tester.pumpAndSettle();
     await disposeTree(tester);
   });
 
@@ -252,9 +217,9 @@ void main() {
     final wideMonth = tester.getSize(find.byKey(const Key('home_month_button')));
     expect(
       tester.getSize(find.byKey(const Key('home_top_bar'))).height,
-      AppSpacing.topBarHeight,
+      AppSpacing.analysisTopBar,
     );
-    expect(wideMonth.height, 40);
+    expect(wideMonth.height, 44);
     expect(recordKey(), findsOneWidget);
 
     await disposeTree(tester);
@@ -264,7 +229,7 @@ void main() {
         reason: '320x640 must not throw an overflow');
     expect(
       tester.getSize(find.byKey(const Key('home_top_bar'))).height,
-      AppSpacing.topBarHeight,
+      AppSpacing.analysisTopBar,
       reason: 'top bar height is constant',
     );
     expect(tester.getSize(find.byKey(const Key('home_month_button'))), wideMonth,
@@ -373,26 +338,40 @@ void main() {
     expect(stats.fontFamily, AppFont.uiFamily);
     expect(stats.fontWeight, FontWeight.w500);
 
-    // Month button text is the only Text inside its key and must be MiSans.
+    // The month button leaves MiSans for Inter in the UI rework; the bottom
+    // tabs keep MiSans.
     await tester.tap(find.byKey(const Key('tab_home')));
     await tester.pumpAndSettle();
     final monthText = tester.widget<Text>(find.descendant(
       of: find.byKey(const Key('home_month_button')),
       matching: find.byType(Text),
     ));
-    expect(monthText.style?.fontFamily, AppFont.uiFamily);
+    expect(monthText.style?.fontFamily, AppFont.sansFamily);
 
-    // The three subset faces and the official license are on disk; the real
-    // asset bundle is exercised by integration_test/t12c_shell_test.dart.
+    // The subset faces and the official licences are on disk; the real asset
+    // bundle is exercised by integration_test/t12c_shell_test.dart.
     for (final name in const [
       'MiSans-Regular.ttf',
       'MiSans-Medium.ttf',
       'MiSans-Demibold.ttf',
+      'Inter-Regular.ttf',
+      'Inter-Medium.ttf',
+      'Inter-SemiBold.ttf',
     ]) {
       expect(File('fonts/$name').lengthSync(), greaterThan(1000),
           reason: '$name is present');
     }
+    expect(File('fonts/NotoSerifSC-Medium.ttf').lengthSync(),
+        greaterThan(100000),
+        reason: 'the Chinese serif subset ships with the app');
     expect(File('fonts/MiSans-LICENSE.pdf').lengthSync(), greaterThan(1000));
+    for (final licence in const [
+      'fonts/Inter-OFL.txt',
+      'fonts/NotoSerifSC-OFL.txt',
+    ]) {
+      expect(File(licence).lengthSync(), greaterThan(1000),
+          reason: '$licence covers the bundled face');
+    }
     expect(File('fonts/README.md').readAsStringSync(), contains('MiSans'));
 
     await disposeTree(tester);
@@ -447,7 +426,9 @@ void main() {
 
     final withPlayfair = <String>[];
     for (final file in libFiles) {
-      if (file.readAsStringSync().contains("fontFamily: 'PlayfairDisplay'")) {
+      final source = file.readAsStringSync();
+      if (source.contains("fontFamily: 'PlayfairDisplay'") ||
+          source.contains('AppFont.numberFamily')) {
         withPlayfair.add(file.path.replaceAll('\\', '/'));
       }
     }
@@ -459,7 +440,11 @@ void main() {
           'ui/splash.dart',
         },
         reason: 'Playfair is reserved for the brand moments');
-    expect(File('lib/ui/record_key.dart').readAsStringSync().contains('Playfair'),
-        isFalse);
+    // No serif on the analysis page outside that one brand number: the serif
+    // family is allowed only for section headings there.
+    final home = File('lib/pages/home_page.dart').readAsStringSync();
+    expect(home.contains('PlayfairDisplay'), isFalse,
+        reason: 'the brand number goes through AppFont.numberFamily');
+    expect(home.contains('AppFont.numberFamily'), isTrue);
   });
 }

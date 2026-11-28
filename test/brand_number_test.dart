@@ -46,9 +46,10 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// The page's single gold-gradient number: exactly one ShaderMask must exist
-  /// and its child carries the brand-number spec.
-  TextStyle brandNumberStyle(WidgetTester tester, String page) {
+  /// A page's single gold-gradient number: exactly one ShaderMask must exist
+  /// and its child carries the brand-number spec at [size].
+  TextStyle brandNumberStyle(WidgetTester tester, String page,
+      {required double size}) {
     final mask = find.byType(ShaderMask);
     expect(mask, findsOneWidget,
         reason: '$page must have exactly one gold-gradient number '
@@ -59,7 +60,7 @@ void main() {
     expect(text.style?.fontFamily, 'PlayfairDisplay',
         reason: '$page brand number is a serif moment');
     expect(text.style?.fontWeight, FontWeight.w600);
-    expect(text.style?.fontSize, AppFont.brandNumber);
+    expect(text.style?.fontSize, size);
     expect(text.style?.fontFeatures, AppFont.tabularFigures,
         reason: 'money must not jitter while it counts up');
     return text.style!;
@@ -70,7 +71,9 @@ void main() {
     expect(AppGradient.goldText.colors,
         <Color>[AppColors.goldAccent, AppColors.goldDeep]);
     expect(AppFont.brandNumber, 48,
-        reason: 'one size for the hero allowance and the net value');
+        reason: 'the assets net value keeps the 48pt brand size');
+    expect(AppFont.heroNumber, 64,
+        reason: 'the ledger hero is the larger of the two brand numbers');
   });
 
   testWidgets('home hero and assets net value share one brand-number spec',
@@ -81,7 +84,8 @@ void main() {
       savingsTargetCents: 200000,
     );
     await pumpPage(tester, const HomePage());
-    final hero = brandNumberStyle(tester, 'HomePage');
+    final hero =
+        brandNumberStyle(tester, 'HomePage', size: AppFont.heroNumber);
     await disposeTree(tester);
 
     await AssetRepository(db).create(
@@ -91,10 +95,14 @@ void main() {
       purchasedAt: DateTime(2026, 1, 1),
     );
     await pumpPage(tester, const AssetsPage());
-    final net = brandNumberStyle(tester, 'AssetsPage');
+    final net = brandNumberStyle(tester, 'AssetsPage', size: AppFont.brandNumber);
 
-    expect(net, hero,
-        reason: 'the net value and the hero allowance are one spec, not two');
+    // One gradient token, one face, one weight, two sizes.
+    expect(net.fontFamily, hero.fontFamily);
+    expect(net.fontWeight, hero.fontWeight);
+    expect(net.fontFeatures, hero.fontFeatures);
+    expect(net.color, hero.color,
+        reason: 'both render the same gold gradient token');
     await disposeTree(tester);
   });
 

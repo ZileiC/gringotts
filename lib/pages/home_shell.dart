@@ -41,7 +41,10 @@ class _HomeShellState extends State<HomeShell> {
       body: IndexedStack(
         index: _index,
         children: [
-          HomePage(onRecord: _openQuickEntry),
+          HomePage(
+            onRecord: _openQuickEntry,
+            onOpenAi: () => setState(() => _index = 1),
+          ),
           const AiPage(),
           const AssetsPage(),
           const StatsPage(),

@@ -326,7 +326,7 @@ void main() {
         reason: 'the hero still renders derived figures');
   });
 
-  testWidgets('month popover: 12 cells, future disabled, 回到本月 returns',
+  testWidgets('month popover: 12 cells, any month selectable, 回到本月 returns',
       (tester) async {
     await tester.pumpWidget(harness(categories: categories));
     await tester.pumpAndSettle();
@@ -340,29 +340,23 @@ void main() {
       expect(find.byKey(Key('month_popover_cell_$month')), findsOneWidget);
     }
 
-    // A future month is disabled: the popover stays open and nothing moves.
-    if (now.month < 12) {
-      await tester.tap(find.byKey(Key('month_popover_cell_${now.month + 1}')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('home_month_popover')), findsOneWidget);
-      expect(find.text('${now.year} 年 ${now.month} 月'), findsOneWidget);
-    }
+    // Future months are selectable: next year's planning months must be
+    // reachable without waiting for the calendar to roll over.
+    final nextYear = now.year + 1;
+    await tester.tap(find.byKey(const Key('month_popover_year_next')));
+    await tester.pumpAndSettle();
+    expect(find.text('$nextYear 年'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('month_popover_cell_1')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('home_month_popover')), findsNothing);
+    expect(find.text('$nextYear 年 1 月'), findsOneWidget);
 
-    // A guaranteed past month closes the popover and switches the page.
-    if (now.month > 1) {
-      final target = now.month - 1;
-      await tester.tap(find.byKey(Key('month_popover_cell_$target')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('home_month_popover')), findsNothing);
-      expect(find.text('${now.year} 年 $target 月'), findsOneWidget);
-
-      // The exit back to the live month.
-      await tester.tap(find.byKey(const Key('home_month_button')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('month_popover_this_month')));
-      await tester.pumpAndSettle();
-      expect(find.text('${now.year} 年 ${now.month} 月'), findsOneWidget);
-    }
+    // The exit back to the live month.
+    await tester.tap(find.byKey(const Key('home_month_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('month_popover_this_month')));
+    await tester.pumpAndSettle();
+    expect(find.text('${now.year} 年 ${now.month} 月'), findsOneWidget);
 
     // The scrim closes the popover without switching anything.
     await tester.tap(find.byKey(const Key('home_month_button')));

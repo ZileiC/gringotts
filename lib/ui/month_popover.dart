@@ -33,8 +33,12 @@ class MonthPopover extends StatefulWidget {
 class _MonthPopoverState extends State<MonthPopover> {
   static const int _minYear = 2000;
 
+  /// Upper bound is the current year plus a decade, so a new year never locks
+  /// the picker and next year's planning months stay reachable.
+  int get _maxYear => widget.today.year + 10;
+
   /// Year currently shown by the grid, independent of the selected month so the
-  /// arrows can walk back to any year.
+  /// arrows can walk back and forward across years.
   late int _year = widget.selected.year;
 
   @override
@@ -68,9 +72,7 @@ class _MonthPopoverState extends State<MonthPopover> {
   }
 
   Widget _panel(BuildContext context) {
-    final today = widget.today;
     final year = _year;
-    final isCurrentYear = year == today.year;
     return Semantics(
       label: '选择月份',
       child: Container(
@@ -101,8 +103,6 @@ class _MonthPopoverState extends State<MonthPopover> {
                           current:
                               year == widget.selected.year &&
                               row * 4 + col + 1 == widget.selected.month,
-                          future:
-                              isCurrentYear && row * 4 + col + 1 > today.month,
                         ),
                       ),
                     ],
@@ -144,7 +144,7 @@ class _MonthPopoverState extends State<MonthPopover> {
         _YearArrow(
           key: const Key('month_popover_year_next'),
           icon: Icons.chevron_right,
-          onTap: year < widget.today.year
+          onTap: year < _maxYear
               ? () => setState(() => _year = year + 1)
               : null,
         ),
@@ -156,43 +156,39 @@ class _MonthPopoverState extends State<MonthPopover> {
     required int month,
     required int year,
     required bool current,
-    required bool future,
   }) {
-    return Opacity(
-      opacity: future ? 0.3 : 1,
-      child: TouchedScale(
-        onTap: future ? null : () => widget.onPick(DateTime(year, month, 1)),
-        pressedScale: 0.96,
-        child: SizedBox(
-          key: Key('month_popover_cell_$month'),
-          height: 40,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Text(
-                '$month 月',
-                style: TextStyle(
-                  fontFamily: AppFont.sansFamily,
-                  fontSize: 14,
-                  height: 20 / 14,
-                  fontWeight: FontWeight.w500,
-                  color: current ? AppColors.goldAccent : AppColors.ink,
-                ),
+    return TouchedScale(
+      onTap: () => widget.onPick(DateTime(year, month, 1)),
+      pressedScale: 0.96,
+      child: SizedBox(
+        key: Key('month_popover_cell_$month'),
+        height: 40,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Text(
+              '$month 月',
+              style: TextStyle(
+                fontFamily: AppFont.sansFamily,
+                fontSize: 14,
+                height: 20 / 14,
+                fontWeight: FontWeight.w500,
+                color: current ? AppColors.goldAccent : AppColors.ink,
               ),
-              if (current)
-                Positioned(
-                  bottom: 3,
-                  child: Container(
-                    width: 16,
-                    height: 1.5,
-                    decoration: BoxDecoration(
-                      color: AppColors.goldAccent,
-                      borderRadius: BorderRadius.circular(1),
-                    ),
+            ),
+            if (current)
+              Positioned(
+                bottom: 3,
+                child: Container(
+                  width: 16,
+                  height: 1.5,
+                  decoration: BoxDecoration(
+                    color: AppColors.goldAccent,
+                    borderRadius: BorderRadius.circular(1),
                   ),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );

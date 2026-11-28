@@ -153,11 +153,6 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
     }
   }
 
-  bool get _isCurrentMonth {
-    final now = _now();
-    return _month.year == now.year && _month.month == now.month;
-  }
-
   void _shiftMonth(int delta) {
     ref
         .read(selectedMonthProvider.notifier)
@@ -202,7 +197,7 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
                     children: [
                       _MonthFilterBar(
                         monthLabel: LedgerGrouping.monthLabel(_month),
-                        canGoForward: !_isCurrentMonth,
+                        canGoForward: true,
                         filter: _filter,
                         count: visible.length,
                         open: _monthOpen,

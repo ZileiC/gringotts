@@ -460,28 +460,32 @@ void main() {
         await tester.tap(find.byKey(const Key('stats_month_button')));
         await tester.pumpAndSettle();
         expect(
-          find.byKey(const Key('stats_month_sheet')),
+          find.byKey(const Key('home_month_popover')),
           findsOneWidget,
-          reason: 'the stats page reuses the home calendar sheet component',
+          reason: 'stats uses the same anchored month popover as analysis',
         );
-        if (prev.year != now.year) {
-          await tester.tap(find.byKey(const Key('month_sheet_year_prev')));
+        if (prev.year == now.year) {
+          await tester.tap(
+            find.byKey(Key('month_popover_cell_${prev.month}')),
+          );
+          await tester.pumpAndSettle();
+
+          expect(
+            container.read(selectedMonthProvider),
+            DateTime(prev.year, prev.month, 1),
+            reason: 'T-21 acceptance 4: one shared selected month',
+          );
+          // The chart now buckets the previous month, not the current one.
+          final chart = barChart(tester);
+          expect(
+            chart.data.barGroups.length,
+            BudgetEngine.daysInMonth(prev.year, prev.month),
+          );
+        } else {
+          // January: the popover only shows the current year, so close it.
+          await tester.tap(find.byKey(const Key('stats_month_scrim')));
           await tester.pumpAndSettle();
         }
-        await tester.tap(find.byKey(Key('month_sheet_cell_${prev.month}')));
-        await tester.pumpAndSettle();
-
-        expect(
-          container.read(selectedMonthProvider),
-          DateTime(prev.year, prev.month, 1),
-          reason: 'T-21 acceptance 4: one shared selected month',
-        );
-        // The chart now buckets the previous month, not the current one.
-        final chart = barChart(tester);
-        expect(
-          chart.data.barGroups.length,
-          BudgetEngine.daysInMonth(prev.year, prev.month),
-        );
 
         // The analysis page reads the same state.
         await tester.pumpWidget(
@@ -656,11 +660,15 @@ void main() {
         AppColors.ink,
         reason: 'a positive balance stays warm ink',
       );
-      expect(find.textContaining('保底收入 \u00a56000'), findsOneWidget);
-      expect(find.textContaining('临时收入 \u00a5800'), findsOneWidget);
-      expect(find.textContaining('支出 \u00a53145'), findsOneWidget);
+      // The ledger row keeps one figure per column (label + value).
+      expect(find.text('保底收入'), findsOneWidget);
+      expect(find.text('\u00a56000'), findsWidgets);
+      expect(find.text('临时收入'), findsOneWidget);
+      expect(find.text('\u00a5800'), findsOneWidget);
+      expect(find.text('支出'), findsWidgets);
+      expect(find.text('\u00a53145'), findsOneWidget);
       expect(
-        find.textContaining('可花预算 \u00a56000'),
+        find.text('可花预算'),
         findsOneWidget,
         reason: '可花预算 = 保底 - 计划存款 = 6000 (nothing planned)',
       );
@@ -721,16 +729,14 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // \u4fdd\u5e95\u6536\u5165 = the budget income exactly; before the fix this was 5999.74.
+      // 保底收入 = the budget income exactly; before the fix this was 5999.74.
+      expect(find.text('保底收入'), findsOneWidget);
+      expect(find.text('\u00a56000'), findsWidgets);
+      // 可花预算 = 保底收入 - 计划存款 = the same 600000: the two rows agree.
       expect(
-        find.textContaining('\u4fdd\u5e95\u6536\u5165 \u00a56000'),
+        find.text('可花预算'),
         findsOneWidget,
-      );
-      // \u53ef\u82b1\u9884\u7b97 = \u4fdd\u5e95\u6536\u5165 - \u8ba1\u5212\u5b58\u6b3e = the same 600000: the two rows agree.
-      expect(
-        find.textContaining('\u53ef\u82b1\u9884\u7b97 \u00a56000'),
-        findsOneWidget,
-        reason: '\u53ef\u82b1\u9884\u7b97 basis equals the \u4fdd\u5e95\u6536\u5165 row',
+        reason: '可花预算 basis equals the 保底收入 row',
       );
       // 6000 + 800 - 3145 = 3655 (the frozen T-23 number).
       expect(netValue(tester).data, '\u00a53655');

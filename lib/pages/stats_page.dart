@@ -14,7 +14,8 @@ import '../pages/ledger_page.dart';
 import '../services/export_service.dart';
 import '../services/chart_scale.dart';
 import '../services/statistics_service.dart';
-import '../ui/month_sheet.dart';
+import '../ui/ledger_row.dart';
+import '../ui/month_popover.dart';
 import '../ui/motion.dart';
 import '../ui/tokens.dart';
 
@@ -43,16 +44,11 @@ class _StatsPageState extends ConsumerState<StatsPage>
   /// (DESIGN_MAIN 11.4).
   DateTime get _month => ref.watch(selectedMonthProvider);
 
-  /// Month button: reuses the home calendar sheet component.
-  Future<void> _openMonthSheet() {
-    return showMonthSheet(
-      context,
-      sheetKey: const Key('stats_month_sheet'),
-      selected: _month,
-      onSelected: (month) =>
-          ref.read(selectedMonthProvider.notifier).select(month),
-    );
-  }
+  /// Month picker popover (same component as the analysis page).
+  bool _monthOpen = false;
+
+  /// Month button: opens the shared anchored popover, not the old sheet.
+  void _toggleMonth() => setState(() => _monthOpen = !_monthOpen);
 
   @override
   void dispose() {
@@ -203,186 +199,171 @@ class _StatsPageState extends ConsumerState<StatsPage>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('统计'),
-            const SizedBox(width: AppSpacing.m),
-            _StatsMonthButton(month: _month, onTap: _openMonthSheet),
-          ],
-        ),
-        actions: [
-          TextButton(
-            key: const Key('stats_ledger_entry'),
-            onPressed: _openLedger,
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('明细'),
-                Icon(
-                  Icons.chevron_right,
-                  size: 18,
-                  color: AppColors.inkSecondary,
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: AppSpacing.s),
-        ],
-      ),
-      body: StreamBuilder<List<BudgetMonth>>(
-        stream: _budgetRepo.watchMonths(),
-        builder: (context, budgetSnapshot) {
-          final budgets = budgetSnapshot.data ?? const <BudgetMonth>[];
-          return StreamBuilder<List<Transaction>>(
-            stream: _txRepo.watchAll(),
-            builder: (context, snapshot) {
-              final transactions = snapshot.data ?? const <Transaction>[];
-              final series = _series(transactions, budgets);
-              // T-23 / DESIGN_MAIN 11.7: the summary card reads the very same
-              // points chart 2 plots, so card and income line share one
-              // 保底 + 临时 aggregation.
-              final summary = StatisticsService.summarize(series.points);
-              final bars = StatisticsService.spendBars(
-                series.points,
-                allowanceByIndex: series.allowances,
-              );
+      body: SafeArea(
+        child: StreamBuilder<List<BudgetMonth>>(
+          stream: _budgetRepo.watchMonths(),
+          builder: (context, budgetSnapshot) {
+            final budgets = budgetSnapshot.data ?? const <BudgetMonth>[];
+            return StreamBuilder<List<Transaction>>(
+              stream: _txRepo.watchAll(),
+              builder: (context, snapshot) {
+                final transactions = snapshot.data ?? const <Transaction>[];
+                final series = _series(transactions, budgets);
+                final summary = StatisticsService.summarize(series.points);
+                final bars = StatisticsService.spendBars(
+                  series.points,
+                  allowanceByIndex: series.allowances,
+                );
 
-              return ListView(
-                controller: _scroll,
-                physics: const InertialScrollPhysics(),
-                padding: const EdgeInsets.all(AppSpacing.m),
-                children: [
-                  // Range switch.
-                  SegmentedButton<StatsRange>(
-                    segments: const [
-                      ButtonSegment(value: StatsRange.daily, label: Text('日')),
-                      ButtonSegment(
-                        value: StatsRange.monthly,
-                        label: Text('月'),
-                      ),
-                      ButtonSegment(value: StatsRange.yearly, label: Text('年')),
-                    ],
-                    selected: {_range},
-                    onSelectionChanged: (s) => setState(() => _range = s.first),
-                  ),
-                  const SizedBox(height: AppSpacing.m),
-                  // Net balance card (sinks away on scroll).
-                  SinkAwayHeader(
-                    controller: _scroll,
-                    child: Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(AppSpacing.l),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              '净结余（保底 + 临时 \u2212 支出）',
-                              key: const Key('stats_net_label'),
-                              style: Theme.of(context).textTheme.bodySmall,
+                return Stack(
+                  children: [
+                    Column(
+                      children: [
+                        _StatsTopBar(
+                          month: _month,
+                          open: _monthOpen,
+                          onMonth: _toggleMonth,
+                          onLedger: _openLedger,
+                        ),
+                        Expanded(
+                          child: ListView(
+                            controller: _scroll,
+                            physics: const InertialScrollPhysics(),
+                            padding: const EdgeInsets.fromLTRB(
+                              AppSpacing.analysisPadH,
+                              AppSpacing.analysisTop,
+                              AppSpacing.analysisPadH,
+                              AppSpacing.analysisTail,
                             ),
-                            const SizedBox(height: AppSpacing.xs),
-                            CountUpNumber(
-                              key: const Key('stats_net_value'),
-                              valueCents: summary.netCents,
-                              builder: (context, cents) => Text(
-                                _yuan(cents),
-                                style: Theme.of(context).textTheme.displayLarge
-                                    ?.copyWith(
-                                      fontSize: AppFont.display - 12,
-                                      // DESIGN_T09 section 8.5: a negative balance
-                                      // is semanticExpense; zero and positive stay
-                                      // warm ink.
-                                      color: cents < 0
-                                          ? AppColors.semanticExpense
-                                          : AppColors.ink,
-                                    ),
+                            children: [
+                              SinkAwayHeader(
+                                controller: _scroll,
+                                child: _StatsHero(
+                                  netCents: summary.netCents,
+                                  baselineIncomeCents:
+                                      summary.baselineIncomeCents,
+                                  tempIncomeCents: summary.tempIncomeCents,
+                                  expenseCents: summary.expenseCents,
+                                  spendableCents: series.spendableCents,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: AppSpacing.s),
-                            Text(
-                              '保底收入 ${_yuan(summary.baselineIncomeCents)} \u00b7 '
-                              '临时收入 ${_yuan(summary.tempIncomeCents)} \u00b7 '
-                              '支出 ${_yuan(summary.expenseCents)}',
-                              key: const Key('stats_breakdown'),
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                            const SizedBox(height: AppSpacing.xs),
-                            Text(
-                              '可花预算 '
-                              '${series.spendableCents == null ? '未设预算' : _yuan(series.spendableCents!)}',
-                              key: const Key('stats_spendable_budget'),
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ],
+                              const SizedBox(
+                                height: AppSpacing.analysisSectionGap,
+                              ),
+                              _RangePills(
+                                range: _range,
+                                onChanged: (r) => setState(() => _range = r),
+                              ),
+                              const SizedBox(
+                                height: AppSpacing.analysisSectionGap,
+                              ),
+                              _SpendChartCard(
+                                range: _range,
+                                bars: bars,
+                                periodLabel: _periodLabel,
+                              ),
+                              const SizedBox(
+                                height: AppSpacing.analysisSectionGap,
+                              ),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text('收支趋势', style: _St.serifTitle),
+                                  const SizedBox(height: 6),
+                                  _TrendChart(
+                                    points: series.points,
+                                    range: _range,
+                                    hasBudget: bars.any(
+                                      (b) => b.allowanceCents != null,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(
+                                height: AppSpacing.analysisSectionGap,
+                              ),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text('支出类别占比', style: _St.serifTitle),
+                                  const SizedBox(height: 6),
+                                  _CategoryPieCard(
+                                    transactions: transactions,
+                                    categoryRepo: _categoryRepo,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(
+                                height: AppSpacing.analysisSectionGap,
+                              ),
+                              SizedBox(
+                                width: double.infinity,
+                                height: 44,
+                                child: OutlinedButton(
+                                  key: const Key('stats_export_button'),
+                                  onPressed: _export,
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: AppColors.goldAccent,
+                                    side: const BorderSide(
+                                      color: AppColors.goldAccent,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(
+                                        AppRadius.recordPill,
+                                      ),
+                                    ),
+                                    textStyle: const TextStyle(
+                                      fontFamily: AppFont.sansFamily,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  child: const Text('导出 CSV / JSON（带 BOM）'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (_monthOpen) ...[
+                      Positioned.fill(
+                        child: GestureDetector(
+                          key: const Key('stats_month_scrim'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => setState(() => _monthOpen = false),
                         ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.l),
-                  // Chart 1 (A): bars + allowance baseline + temporary income.
-                  _SpendChartCard(
-                    range: _range,
-                    bars: bars,
-                    periodLabel: _periodLabel,
-                  ),
-                  const SizedBox(height: AppSpacing.l),
-                  // Chart 2 (B): dual-line trend.
-                  Text('收支趋势', style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(height: AppSpacing.s),
-                  _TrendChart(
-                    key: const Key('stats_trend_chart'),
-                    points: series.points,
-                    range: _range,
-                    hasBudget: bars.any((b) => b.allowanceCents != null),
-                  ),
-                  const SizedBox(height: AppSpacing.l),
-                  // Category pie.
-                  Text('支出类别占比', style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(height: AppSpacing.s),
-                  _CategoryPieCard(
-                    transactions: transactions,
-                    categoryRepo: _categoryRepo,
-                  ),
-                  const SizedBox(height: AppSpacing.l),
-                  // Export button.
-                  // DESIGN_T09 section 8.5: the export is a hairline gold
-                  // outline key - gold as border and label only, never as a
-                  // large fill (the gold-discipline charter).
-                  OutlinedButton.icon(
-                    key: const Key('stats_export_button'),
-                    onPressed: _export,
-                    icon: const Icon(Icons.file_download, size: 18),
-                    label: const Text('导出 CSV / JSON（带 BOM）'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.goldAccent,
-                      side: const BorderSide(color: AppColors.goldAccent),
-                      shape: const RoundedRectangleBorder(
-                        borderRadius: BorderRadius.all(
-                          Radius.circular(AppRadius.m),
+                      Positioned(
+                        left: AppSpacing.analysisPadH,
+                        top: AppSpacing.analysisTopBar,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight:
+                                MediaQuery.sizeOf(context).height -
+                                AppSpacing.analysisTopBar -
+                                AppSpacing.m,
+                          ),
+                          child: MonthPopover(
+                            selected: _month,
+                            today: DateTime.now(),
+                            onPick: (m) {
+                              ref
+                                  .read(selectedMonthProvider.notifier)
+                                  .select(m);
+                              setState(() => _monthOpen = false);
+                            },
+                          ),
                         ),
                       ),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: AppSpacing.l,
-                        vertical: AppSpacing.s + AppSpacing.xs,
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            },
-          );
-        },
+                    ],
+                  ],
+                );
+              },
+            );
+          },
+        ),
       ),
     );
-  }
-
-  static String _yuan(int cents) {
-    final display = cents % 100 == 0
-        ? (cents ~/ 100).toString()
-        : (cents / 100).toStringAsFixed(2);
-    return '\u00a5$display';
   }
 }
 
@@ -451,14 +432,293 @@ AxisTitles _leftAxis(double maxY, {required TextStyle? style}) {
   );
 }
 
-TextStyle? _axisStyle(BuildContext context) => Theme.of(context)
-    .textTheme
-    .bodySmall
-    ?.copyWith(
-      fontSize: 10,
-      color: AppColors.inkSecondary,
-      fontFeatures: AppFont.tabularFigures,
+TextStyle? _axisStyle(BuildContext context) => const TextStyle(
+  fontFamily: AppFont.sansFamily,
+  fontSize: 10,
+  height: 14 / 10,
+  color: AppColors.inkSecondary,
+  fontFeatures: AppFont.tabularFigures,
+);
+
+/// Shared text styles for the B ledger layout.
+abstract final class _St {
+  static const TextStyle serifTitle = TextStyle(
+    fontFamily: AppFont.serifFamily,
+    fontSize: AppFont.sectionTitle,
+    height: AppFont.sectionTitleLine / AppFont.sectionTitle,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0.2,
+    color: AppColors.ink,
+  );
+
+  static const TextStyle eyebrow = TextStyle(
+    fontFamily: AppFont.sansFamily,
+    fontSize: AppFont.eyebrow,
+    height: 16 / 12,
+    fontWeight: FontWeight.w500,
+    letterSpacing: 0.2,
+    color: AppColors.inkSecondary,
+  );
+
+  static const TextStyle body = TextStyle(
+    fontFamily: AppFont.sansFamily,
+    fontSize: AppFont.smallLine,
+    height: 16 / 12,
+    color: AppColors.inkSecondary,
+  );
+}
+
+/// Fixed 56dp top bar: page title + month button (shared popover) + 明细 exit.
+class _StatsTopBar extends StatelessWidget {
+  const _StatsTopBar({
+    required this.month,
+    required this.open,
+    required this.onMonth,
+    required this.onLedger,
+  });
+
+  final DateTime month;
+  final bool open;
+  final VoidCallback onMonth;
+  final VoidCallback onLedger;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return SizedBox(
+      height: AppSpacing.analysisTopBar,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.analysisPadH,
+        ),
+        child: Row(
+          children: [
+            const Text(
+              '统计',
+              style: TextStyle(
+                fontFamily: AppFont.sansFamily,
+                fontSize: 15,
+                height: 20 / 15,
+                fontWeight: FontWeight.w500,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(width: AppSpacing.m),
+            GestureDetector(
+              onTap: onMonth,
+              child: SizedBox(
+                key: const Key('stats_month_button'),
+                height: 44,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${month.year} 年 ${month.month} 月',
+                      style: const TextStyle(
+                        fontFamily: AppFont.sansFamily,
+                        fontSize: 15,
+                        height: 20 / 15,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.ink,
+                        fontFeatures: AppFont.tabularFigures,
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    AnimatedRotation(
+                      turns: open ? 0.5 : 0,
+                      duration: reduceMotion
+                          ? Duration.zero
+                          : AppMotion.caretTurn,
+                      curve: Curves.easeOutCubic,
+                      child: const Icon(
+                        Icons.keyboard_arrow_down,
+                        size: 18,
+                        color: AppColors.inkSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const Spacer(),
+            TextButton(
+              key: const Key('stats_ledger_entry'),
+              onPressed: onLedger,
+              style: TextButton.styleFrom(
+                minimumSize: Size.zero,
+                padding: const EdgeInsets.fromLTRB(8, 6, 0, 6),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                foregroundColor: AppColors.inkSecondary,
+                textStyle: const TextStyle(
+                  fontFamily: AppFont.sansFamily,
+                  fontSize: 13,
+                  height: 19 / 13,
+                ),
+              ),
+              child: const Text('明细 ›'),
+            ),
+          ],
+        ),
+      ),
     );
+  }
+}
+
+/// Net-balance hero: the page's brand number + the four figures behind it.
+class _StatsHero extends StatelessWidget {
+  const _StatsHero({
+    required this.netCents,
+    required this.baselineIncomeCents,
+    required this.tempIncomeCents,
+    required this.expenseCents,
+    required this.spendableCents,
+  });
+
+  final int netCents;
+  final int baselineIncomeCents;
+  final int tempIncomeCents;
+  final int expenseCents;
+  final int? spendableCents;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          '净结余（保底 + 临时 − 支出）',
+          key: Key('stats_net_label'),
+          style: _St.eyebrow,
+        ),
+        const SizedBox(height: 6),
+        CountUpNumber(
+          key: const Key('stats_net_value'),
+          valueCents: netCents,
+          builder: (context, cents) {
+            final text = Text(
+              _yuanStatic(cents),
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyle(
+                fontFamily: AppFont.numberFamily,
+                fontSize: AppFont.brandNumber,
+                height: AppFont.heroLine / AppFont.heroNumber,
+                fontWeight: FontWeight.w600,
+                color: cents < 0 ? AppColors.semanticExpense : AppColors.ink,
+                fontFeatures: AppFont.tabularFigures,
+              ),
+            );
+            final rendered = cents < 0
+                ? text
+                : ShaderMask(
+                    shaderCallback: (bounds) =>
+                        AppGradient.goldText.createShader(bounds),
+                    child: text,
+                  );
+            return FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: rendered,
+            );
+          },
+        ),
+        const SizedBox(height: AppSpacing.analysisLedgerGap),
+        const Divider(height: 1, thickness: 1, color: AppColors.hairline),
+        const SizedBox(height: AppSpacing.analysisLedgerPadTop),
+        LedgerRow(
+          items: [
+            (
+              label: '保底收入',
+              value: _yuanStatic(baselineIncomeCents),
+              danger: false,
+            ),
+            (label: '临时收入', value: _yuanStatic(tempIncomeCents), danger: false),
+            (label: '支出', value: _yuanStatic(expenseCents), danger: false),
+            (
+              label: '可花预算',
+              value: spendableCents == null
+                  ? '未设预算'
+                  : _yuanStatic(spendableCents!),
+              danger: false,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// 日 / 月 / 年 pills (B language, replaces SegmentedButton).
+class _RangePills extends StatelessWidget {
+  const _RangePills({required this.range, required this.onChanged});
+
+  final StatsRange range;
+  final ValueChanged<StatsRange> onChanged;
+
+  static const _labels = <StatsRange, String>{
+    StatsRange.daily: '日',
+    StatsRange.monthly: '月',
+    StatsRange.yearly: '年',
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        for (final entry in _labels.entries) ...[
+          if (entry.key != StatsRange.daily) const SizedBox(width: 8),
+          GestureDetector(
+            onTap: () => onChanged(entry.key),
+            child: Container(
+              height: 36,
+              alignment: Alignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              decoration: BoxDecoration(
+                color: entry.key == range
+                    ? AppColors.goldContainer
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(AppRadius.recordPill),
+                border: Border.all(
+                  color: entry.key == range
+                      ? AppColors.goldLine
+                      : AppColors.hairline,
+                ),
+              ),
+              child: Text(
+                entry.value,
+                style: TextStyle(
+                  fontFamily: AppFont.sansFamily,
+                  fontSize: 13,
+                  height: 18 / 13,
+                  color: entry.key == range
+                      ? AppColors.goldAccent
+                      : AppColors.inkSecondary,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Section shell without a card: the chart draws straight on the page.
+class _SectionPanel extends StatelessWidget {
+  const _SectionPanel({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
+String _yuanStatic(int cents) {
+  final display = cents % 100 == 0
+      ? (cents ~/ 100).toString()
+      : (cents / 100).toStringAsFixed(2);
+  return '\u00a5$display';
+}
 
 String _tempIncomeLabel(StatsRange range, int index, String label, int cents) {
   final amount = statsMoney(cents);
@@ -493,7 +753,6 @@ class _SpendChartCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final style = _axisStyle(context);
     final hasBudget = bars.any((b) => b.allowanceCents != null);
     final flatAllowance = range == StatsRange.daily && bars.isNotEmpty
@@ -507,22 +766,20 @@ class _SpendChartCard extends StatelessWidget {
       (b) => b.expenseCents > 0 || b.tempIncomeCents > 0,
     );
 
-    return Card(
+    return _SectionPanel(
       key: const Key('stats_spend_chart'),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.m),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(_title, style: theme.textTheme.titleLarge),
+            Text(_title, style: _St.serifTitle),
             const SizedBox(height: AppSpacing.xs),
             if (!hasBudget)
               Text(
                 '先设置本月预算',
                 key: const Key('stats_no_budget_hint'),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppColors.inkSecondary,
-                ),
+                style: _St.body.copyWith(color: AppColors.inkSecondary),
               ),
             const SizedBox(height: AppSpacing.s),
             if (!hasRecords)
@@ -532,7 +789,7 @@ class _SpendChartCard extends StatelessWidget {
                   child: Text(
                     '这个周期还没有记录',
                     key: const Key('stats_spend_empty'),
-                    style: theme.textTheme.bodySmall,
+                    style: _St.body,
                   ),
                 ),
               )
@@ -566,7 +823,7 @@ class _SpendChartCard extends StatelessWidget {
                           b.label,
                           b.tempIncomeCents,
                         ),
-                        style: theme.textTheme.bodySmall,
+                        style: _St.body,
                       ),
                     ],
                   ),
@@ -736,12 +993,7 @@ class _SpendChartCard extends StatelessWidget {
     final base = math.min(drawn, drawnAllowance);
     final over = math.max(0.0, drawn - base);
     final items = <BarChartRodStackItem>[
-      BarChartRodStackItem(
-        0,
-        base,
-        AppColors.elevated,
-        borderSide: const BorderSide(color: AppColors.hairline, width: 1),
-      ),
+      BarChartRodStackItem(0, base, AppColors.goldDeep),
       if (over > 0)
         BarChartRodStackItem(base, drawn, AppColors.semanticExpense),
     ];
@@ -771,7 +1023,6 @@ class _SpendChartCard extends StatelessWidget {
 /// It is an overlay annotation: dashed leader + 3.5px dot + label.
 class _TrendChart extends StatelessWidget {
   const _TrendChart({
-    super.key,
     required this.points,
     required this.range,
     required this.hasBudget,
@@ -783,21 +1034,20 @@ class _TrendChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final style = _axisStyle(context);
     final hasRecords = points.any(
       (p) =>
           p.expenseCents > 0 || p.incomeCents > 0 || p.baselineIncomeCents > 0,
     );
     if (points.isEmpty || !hasRecords) {
-      return Card(
+      return _SectionPanel(
         child: SizedBox(
           height: 150,
           child: Center(
             child: Text(
               '这个周期还没有记录',
               key: const Key('stats_trend_empty'),
-              style: theme.textTheme.bodySmall,
+              style: _St.body,
             ),
           ),
         ),
@@ -847,7 +1097,7 @@ class _TrendChart extends StatelessWidget {
         ),
     ];
 
-    return Card(
+    return _SectionPanel(
       key: const Key('stats_trend_card'),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.m),
@@ -907,7 +1157,7 @@ class _TrendChart extends StatelessWidget {
                                 ],
                                 isCurved: true,
                                 preventCurveOverShooting: true,
-                                color: AppColors.semanticExpense,
+                                color: AppColors.goldAccent,
                                 barWidth: 2,
                                 dotData: FlDotData(show: points.length < 14),
                               ),
@@ -993,9 +1243,7 @@ class _TrendChart extends StatelessWidget {
               Text(
                 '未设本月预算；绿点/标注为临时收入',
                 key: const Key('stats_no_budget_note'),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: AppColors.inkSecondary,
-                ),
+                style: _St.body.copyWith(color: AppColors.inkSecondary),
               ),
             ],
             if (tempPoints.isNotEmpty) ...[
@@ -1010,7 +1258,7 @@ class _TrendChart extends StatelessWidget {
                       points[t.index].label,
                       t.cents,
                     ),
-                    style: theme.textTheme.bodySmall,
+                    style: _St.body,
                   ),
                 ),
             ],
@@ -1162,7 +1410,7 @@ class _CategoryPieCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final totals = StatisticsService.expenseByCategory(transactions);
     if (totals.isEmpty) {
-      return const Card(
+      return const _SectionPanel(
         child: Padding(
           padding: EdgeInsets.all(AppSpacing.l),
           child: Center(child: Text('暂无支出数据')),
@@ -1188,7 +1436,7 @@ class _CategoryPieCard extends ConsumerWidget {
           return '未分类';
         }
 
-        return Card(
+        return _SectionPanel(
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.m),
             child: Column(
@@ -1243,56 +1491,6 @@ class _CategoryPieCard extends ConsumerWidget {
           ),
         );
       },
-    );
-  }
-}
-
-/// Month button of the statistics top bar (same visual language and sheet as
-/// the analysis page, own keys so tests can tell the two apart).
-class _StatsMonthButton extends StatelessWidget {
-  const _StatsMonthButton({required this.month, required this.onTap});
-
-  final DateTime month;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SizedBox(
-      height: 40,
-      child: OutlinedButton(
-        key: const Key('stats_month_button'),
-        onPressed: onTap,
-        style: OutlinedButton.styleFrom(
-          backgroundColor: AppColors.elevated,
-          foregroundColor: AppColors.ink,
-          side: const BorderSide(color: AppColors.hairline),
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.m),
-          minimumSize: const Size(0, 40),
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppRadius.m),
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '${month.year} 年 ${month.month} 月',
-              style: theme.textTheme.bodyLarge?.copyWith(
-                fontFamily: AppFont.uiFamily,
-                fontFeatures: AppFont.tabularFigures,
-              ),
-            ),
-            const SizedBox(width: AppSpacing.xs),
-            const Icon(
-              Icons.arrow_drop_down,
-              size: 18,
-              color: AppColors.inkSecondary,
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

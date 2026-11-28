@@ -22,10 +22,10 @@ class LedgerDayGroup {
 
   /// Net of the displayed rows: income adds, expense subtracts.
   int get netCents => transactions.fold<int>(0, (sum, t) {
-        if (t.type == TransactionType.income) return sum + t.amountCents;
-        if (t.type == TransactionType.expense) return sum - t.amountCents;
-        return sum;
-      });
+    if (t.type == TransactionType.income) return sum + t.amountCents;
+    if (t.type == TransactionType.expense) return sum - t.amountCents;
+    return sum;
+  });
 }
 
 /// Time-first grouping for the ledger (DESIGN_MAIN section 5, user ruling 3):
@@ -33,15 +33,14 @@ class LedgerDayGroup {
 /// the invariants are unit-testable without a widget tree.
 abstract final class LedgerGrouping {
   /// Live transactions whose [Transaction.occurredAt] falls in [month].
-  static List<Transaction> inMonth(
-    List<Transaction> all,
-    DateTime month,
-  ) {
+  static List<Transaction> inMonth(List<Transaction> all, DateTime month) {
     return all
-        .where((t) =>
-            t.deletedAt == null &&
-            t.occurredAt.year == month.year &&
-            t.occurredAt.month == month.month)
+        .where(
+          (t) =>
+              t.deletedAt == null &&
+              t.occurredAt.year == month.year &&
+              t.occurredAt.month == month.month,
+        )
         .toList();
   }
 
@@ -80,8 +79,11 @@ abstract final class LedgerGrouping {
     DateTime? currentDay;
     var bucket = <Transaction>[];
     for (final t in sorted) {
-      final day =
-          DateTime(t.occurredAt.year, t.occurredAt.month, t.occurredAt.day);
+      final day = DateTime(
+        t.occurredAt.year,
+        t.occurredAt.month,
+        t.occurredAt.day,
+      );
       if (currentDay == null || day != currentDay) {
         if (currentDay != null) {
           groups.add(LedgerDayGroup(day: currentDay, transactions: bucket));
@@ -152,7 +154,8 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
   }
 
   void _shiftMonth(int delta) {
-    ref.read(selectedMonthProvider.notifier)
+    ref
+        .read(selectedMonthProvider.notifier)
         .select(DateTime(_month.year, _month.month + delta, 1));
   }
 
@@ -160,10 +163,8 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => _LedgerEditSheet(
-        transaction: transaction,
-        categories: categories,
-      ),
+      builder: (_) =>
+          _LedgerEditSheet(transaction: transaction, categories: categories),
     );
   }
 
@@ -172,14 +173,9 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
     final txRepo = ref.watch(transactionRepositoryProvider);
     final categoryRepo = ref.watch(categoryRepositoryProvider);
     return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          key: const Key('ledger_back'),
-          onPressed: () => Navigator.of(context).maybePop(),
-          icon: const Icon(Icons.arrow_back),
-          tooltip: '返回',
-        ),
-        title: const Text('明细'),
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(AppSpacing.analysisTopBar),
+        child: _LedgerTopBar(onBack: () => Navigator.of(context).maybePop()),
       ),
       body: StreamBuilder<List<Transaction>>(
         stream: txRepo.watchAll(),
@@ -190,8 +186,7 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
             builder: (context, catSnapshot) {
               final categories = catSnapshot.data ?? const <Category>[];
               final monthRows = LedgerGrouping.inMonth(all, _month);
-              final visible =
-                  LedgerGrouping.applyFilter(monthRows, _filter);
+              final visible = LedgerGrouping.applyFilter(monthRows, _filter);
               final groups = LedgerGrouping.groupByDay(visible);
               return Column(
                 children: [
@@ -224,8 +219,7 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
                                   _LedgerRow(
                                     transaction: t,
                                     categories: categories,
-                                    onTap: () =>
-                                        _openEdit(t, categories),
+                                    onTap: () => _openEdit(t, categories),
                                   ),
                               ],
                             ],
@@ -236,6 +230,54 @@ class _LedgerPageState extends ConsumerState<LedgerPage> {
             },
           );
         },
+      ),
+    );
+  }
+}
+
+/// Fixed 56dp ledger top bar: back + title, in the analysis-page language.
+class _LedgerTopBar extends StatelessWidget {
+  const _LedgerTopBar({required this.onBack});
+
+  final VoidCallback onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: AppSpacing.analysisTopBar,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.analysisPadH,
+        ),
+        child: Row(
+          children: [
+            GestureDetector(
+              key: const Key('ledger_back'),
+              onTap: onBack,
+              behavior: HitTestBehavior.opaque,
+              child: const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.arrow_back, size: 18, color: AppColors.ink),
+                    SizedBox(width: 8),
+                    Text(
+                      '明细',
+                      style: TextStyle(
+                        fontFamily: AppFont.sansFamily,
+                        fontSize: 15,
+                        height: 20 / 15,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -263,58 +305,120 @@ class _MonthFilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(AppSpacing.s, 0, AppSpacing.m, 0),
-      child: Row(
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.analysisPadH,
+        6,
+        AppSpacing.analysisPadH,
+        8,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          IconButton(
-            key: const Key('ledger_month_prev'),
-            onPressed: onPrev,
-            icon: const Icon(Icons.chevron_left),
-            tooltip: '上一个月',
+          Row(
+            children: [
+              _MonthArrow(
+                key: const Key('ledger_month_prev'),
+                icon: Icons.chevron_left,
+                onTap: onPrev,
+                tooltip: '上一个月',
+              ),
+              const SizedBox(width: 6),
+              Text(
+                monthLabel,
+                key: const Key('ledger_month_label'),
+                style: const TextStyle(
+                  fontFamily: AppFont.sansFamily,
+                  fontSize: 15,
+                  height: 20 / 15,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.ink,
+                  fontFeatures: AppFont.tabularFigures,
+                ),
+              ),
+              const SizedBox(width: 6),
+              _MonthArrow(
+                key: const Key('ledger_month_next'),
+                icon: Icons.chevron_right,
+                onTap: canGoForward ? onNext : null,
+                tooltip: '下一个月',
+              ),
+              const Spacer(),
+              Text(
+                '$count 笔',
+                key: const Key('ledger_count'),
+                style: const TextStyle(
+                  fontFamily: AppFont.sansFamily,
+                  fontSize: AppFont.smallLine,
+                  height: 16 / 12,
+                  color: AppColors.inkSecondary,
+                  fontFeatures: AppFont.tabularFigures,
+                ),
+              ),
+            ],
           ),
-          Text(
-            monthLabel,
-            key: const Key('ledger_month_label'),
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontFeatures: AppFont.tabularFigures,
-            ),
-          ),
-          IconButton(
-            key: const Key('ledger_month_next'),
-            onPressed: canGoForward ? onNext : null,
-            icon: const Icon(Icons.chevron_right),
-            tooltip: '下一个月',
-          ),
-          const Spacer(),
-          MotionChip(
-            key: const Key('ledger_filter_all'),
-            label: '全部',
-            selected: filter == LedgerFilter.all,
-            onTap: () => onFilter(LedgerFilter.all),
-          ),
-          const SizedBox(width: AppSpacing.xs),
-          MotionChip(
-            key: const Key('ledger_filter_expense'),
-            label: '支出',
-            selected: filter == LedgerFilter.expense,
-            onTap: () => onFilter(LedgerFilter.expense),
-          ),
-          const SizedBox(width: AppSpacing.xs),
-          MotionChip(
-            key: const Key('ledger_filter_income'),
-            label: '收入',
-            selected: filter == LedgerFilter.income,
-            onTap: () => onFilter(LedgerFilter.income),
-          ),
-          const SizedBox(width: AppSpacing.s),
-          Text(
-            '$count 笔',
-            key: const Key('ledger_count'),
-            style: theme.textTheme.bodySmall,
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              MotionChip(
+                key: const Key('ledger_filter_all'),
+                label: '全部',
+                selected: filter == LedgerFilter.all,
+                onTap: () => onFilter(LedgerFilter.all),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              MotionChip(
+                key: const Key('ledger_filter_expense'),
+                label: '支出',
+                selected: filter == LedgerFilter.expense,
+                onTap: () => onFilter(LedgerFilter.expense),
+              ),
+              const SizedBox(width: AppSpacing.xs),
+              MotionChip(
+                key: const Key('ledger_filter_income'),
+                label: '收入',
+                selected: filter == LedgerFilter.income,
+                onTap: () => onFilter(LedgerFilter.income),
+              ),
+            ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Small month stepper arrow (36dp tap target, no ripple chrome).
+class _MonthArrow extends StatelessWidget {
+  const _MonthArrow({
+    super.key,
+    required this.icon,
+    required this.onTap,
+    required this.tooltip,
+  });
+
+  final IconData icon;
+  final VoidCallback? onTap;
+  final String tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: SizedBox(
+          width: 36,
+          height: 36,
+          child: Icon(
+            icon,
+            size: 20,
+            color: onTap == null
+                ? AppColors.inkSecondary.withValues(alpha: 0.35)
+                : AppColors.inkSecondary,
+          ),
+        ),
       ),
     );
   }
@@ -334,13 +438,12 @@ class _DayHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final sign = netCents > 0 ? '+' : (netCents < 0 ? '-' : '');
     return Padding(
       padding: const EdgeInsets.fromLTRB(
-        AppSpacing.m,
+        AppSpacing.analysisPadH,
         AppSpacing.l,
-        AppSpacing.m,
+        AppSpacing.analysisPadH,
         AppSpacing.s,
       ),
       child: Row(
@@ -349,16 +452,21 @@ class _DayHeader extends StatelessWidget {
             child: Text(
               LedgerGrouping.dayLabel(day, now),
               key: Key('ledger_day_${_key(day)}'),
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontSize: AppFont.bodySm,
+              style: const TextStyle(
+                fontFamily: AppFont.sansFamily,
+                fontSize: AppFont.smallLine,
+                height: 16 / 12,
+                fontWeight: FontWeight.w500,
                 color: AppColors.inkSecondary,
-                letterSpacing: 1.4,
               ),
             ),
           ),
           Text(
             '$sign¥${_money(netCents)}',
-            style: theme.textTheme.bodyMedium?.copyWith(
+            style: const TextStyle(
+              fontFamily: AppFont.sansFamily,
+              fontSize: 13,
+              height: 19 / 13,
               color: AppColors.ink,
               fontFeatures: AppFont.tabularFigures,
             ),
@@ -389,7 +497,6 @@ class _LedgerRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     Category? category;
     for (final c in categories) {
       if (c.id == transaction.categoryId) {
@@ -403,7 +510,8 @@ class _LedgerRow extends StatelessWidget {
         ? merchant
         : (note.isNotEmpty ? note : (category?.name ?? '未分类'));
     final at = transaction.occurredAt;
-    final time = '${at.hour.toString().padLeft(2, '0')}:'
+    final time =
+        '${at.hour.toString().padLeft(2, '0')}:'
         '${at.minute.toString().padLeft(2, '0')}';
     final subtitle = (merchant.isNotEmpty && note.isNotEmpty)
         ? '$time · $note'
@@ -413,37 +521,62 @@ class _LedgerRow extends StatelessWidget {
     return InkWell(
       key: Key('ledger_row_${transaction.id}'),
       onTap: onTap,
-      child: Padding(
+      child: Container(
         padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.m,
-          vertical: AppSpacing.s,
+          horizontal: AppSpacing.analysisPadH,
+          vertical: 12,
+        ),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: AppColors.hairline)),
         ),
         child: Row(
           children: [
             Icon(
               CategoryIcons.forName(category?.icon),
-              size: AppFont.categoryIcon,
+              size: 20,
               color: AppColors.inkSecondary,
             ),
-            const SizedBox(width: AppSpacing.m),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     title,
-                    style: theme.textTheme.bodyLarge,
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: AppFont.sansFamily,
+                      fontSize: 15,
+                      height: 22 / 15,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.ink,
+                    ),
                   ),
                   const SizedBox(height: 2),
-                  Text(subtitle, style: theme.textTheme.bodySmall),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: AppFont.sansFamily,
+                      fontSize: AppFont.smallLine,
+                      height: 16 / 12,
+                      color: AppColors.inkSecondary,
+                      fontFeatures: AppFont.tabularFigures,
+                    ),
+                  ),
                 ],
               ),
             ),
-            const SizedBox(width: AppSpacing.s),
+            const SizedBox(width: 12),
             Text(
               '¥${_money(transaction.amountCents)}',
-              style: theme.textTheme.bodyLarge?.copyWith(
+              style: TextStyle(
+                fontFamily: AppFont.sansFamily,
+                fontSize: 15,
+                height: 22 / 15,
+                fontWeight: FontWeight.w500,
                 color: isIncome ? AppColors.semanticIncome : AppColors.ink,
                 fontFeatures: AppFont.tabularFigures,
               ),
@@ -461,10 +594,7 @@ class _LedgerRow extends StatelessWidget {
 /// deliberately untouched by [TransactionRepository.updateTransaction] (the
 /// draft pipeline is abolished, but legacy rows keep their flag).
 class _LedgerEditSheet extends ConsumerStatefulWidget {
-  const _LedgerEditSheet({
-    required this.transaction,
-    required this.categories,
-  });
+  const _LedgerEditSheet({required this.transaction, required this.categories});
 
   final Transaction transaction;
   final List<Category> categories;
@@ -487,7 +617,9 @@ class _LedgerEditSheetState extends ConsumerState<_LedgerEditSheet> {
   @override
   void initState() {
     super.initState();
-    _amount = TextEditingController(text: _yuan(widget.transaction.amountCents));
+    _amount = TextEditingController(
+      text: _yuan(widget.transaction.amountCents),
+    );
     _merchant = TextEditingController(text: widget.transaction.merchant ?? '');
     _note = TextEditingController(text: widget.transaction.note ?? '');
     _type = widget.transaction.type;
@@ -503,10 +635,12 @@ class _LedgerEditSheetState extends ConsumerState<_LedgerEditSheet> {
     super.dispose();
   }
 
-  static String _yuan(int cents) =>
-      cents % 100 == 0 ? (cents ~/ 100).toString() : (cents / 100).toStringAsFixed(2);
+  static String _yuan(int cents) => cents % 100 == 0
+      ? (cents ~/ 100).toString()
+      : (cents / 100).toStringAsFixed(2);
 
-  static String _date(DateTime d) => '${d.year}-'
+  static String _date(DateTime d) =>
+      '${d.year}-'
       '${d.month.toString().padLeft(2, '0')}-'
       '${d.day.toString().padLeft(2, '0')}';
 
@@ -518,13 +652,15 @@ class _LedgerEditSheetState extends ConsumerState<_LedgerEditSheet> {
       lastDate: DateTime(2100),
     );
     if (picked != null && mounted) {
-      setState(() => _occurredAt = DateTime(
-            picked.year,
-            picked.month,
-            picked.day,
-            _occurredAt.hour,
-            _occurredAt.minute,
-          ));
+      setState(
+        () => _occurredAt = DateTime(
+          picked.year,
+          picked.month,
+          picked.day,
+          _occurredAt.hour,
+          _occurredAt.minute,
+        ),
+      );
     }
   }
 

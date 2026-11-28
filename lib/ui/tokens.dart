@@ -422,83 +422,86 @@ abstract final class AppFont {
 ///
 /// The only theme in the app; no theme switching entry exists.
 ThemeData buildAppTheme() {
-  final scheme = ColorScheme.fromSeed(
-    seedColor: AppColors.seedGold,
-    brightness: Brightness.dark,
-  ).copyWith(
-    surface: AppColors.surface,
-    surfaceContainerHighest: AppColors.elevated,
-    onSurface: AppColors.ink,
-    onSurfaceVariant: AppColors.inkSecondary,
-    outline: AppColors.hairline,
-    primary: AppColors.goldAccent,
-    onPrimary: AppColors.onGold,
-    primaryContainer: AppColors.goldContainer,
-    onPrimaryContainer: AppColors.onGoldContainer,
-    secondary: AppColors.goldAccent,
-    onSecondary: AppColors.onGold,
-    secondaryContainer: AppColors.goldContainer,
-    onSecondaryContainer: AppColors.onGoldContainer,
-    error: AppColors.semanticExpense,
-  );
+  final scheme =
+      ColorScheme.fromSeed(
+        seedColor: AppColors.seedGold,
+        brightness: Brightness.dark,
+      ).copyWith(
+        surface: AppColors.surface,
+        surfaceContainerHighest: AppColors.elevated,
+        onSurface: AppColors.ink,
+        onSurfaceVariant: AppColors.inkSecondary,
+        outline: AppColors.hairline,
+        primary: AppColors.goldAccent,
+        onPrimary: AppColors.onGold,
+        primaryContainer: AppColors.goldContainer,
+        onPrimaryContainer: AppColors.onGoldContainer,
+        secondary: AppColors.goldAccent,
+        onSecondary: AppColors.onGold,
+        secondaryContainer: AppColors.goldContainer,
+        onSecondaryContainer: AppColors.onGoldContainer,
+        error: AppColors.semanticExpense,
+      );
 
   final base = ThemeData(useMaterial3: true, colorScheme: scheme);
 
-  final textTheme = base.textTheme.copyWith(
-    displayLarge: base.textTheme.displayLarge?.copyWith(
-      fontSize: AppFont.display,
-      fontWeight: FontWeight.w700,
-      letterSpacing: -1.4,
-      color: AppColors.ink,
-      fontFeatures: AppFont.tabularFigures,
-    ),
-    displayMedium: base.textTheme.displayMedium?.copyWith(
-      fontSize: AppFont.h3,
-      fontWeight: FontWeight.w700,
-      letterSpacing: -1.0,
-      color: AppColors.ink,
-      fontFeatures: AppFont.tabularFigures,
-    ),
-    displaySmall: base.textTheme.displaySmall?.copyWith(
-      fontSize: AppFont.h4,
-      fontWeight: FontWeight.w700,
-      letterSpacing: -0.6,
-      color: AppColors.ink,
-      fontFeatures: AppFont.tabularFigures,
-    ),
-    headlineMedium: base.textTheme.headlineMedium?.copyWith(
-      fontSize: AppFont.lead,
-      fontWeight: FontWeight.w600,
-      color: AppColors.ink,
-    ),
-    titleLarge: base.textTheme.titleLarge?.copyWith(
-      fontSize: AppFont.title,
-      fontWeight: FontWeight.w600,
-      color: AppColors.ink,
-    ),
-    titleMedium: base.textTheme.titleMedium?.copyWith(
-      fontSize: AppFont.body,
-      fontWeight: FontWeight.w600,
-      color: AppColors.ink,
-    ),
-    bodyLarge: base.textTheme.bodyLarge?.copyWith(
-      fontSize: AppFont.body,
-      color: AppColors.ink,
-    ),
-    bodyMedium: base.textTheme.bodyMedium?.copyWith(
-      fontSize: AppFont.bodySm,
-      color: AppColors.ink,
-    ),
-    bodySmall: base.textTheme.bodySmall?.copyWith(
-      fontSize: AppFont.caption,
-      color: AppColors.inkSecondary,
-      letterSpacing: 0.2,
-    ),
-    labelLarge: base.textTheme.labelLarge?.copyWith(
-      fontWeight: FontWeight.w600,
-      color: AppColors.ink,
-    ),
-  );
+  final textTheme = base.textTheme
+      .apply(fontFamily: AppFont.sansFamily)
+      .copyWith(
+        displayLarge: base.textTheme.displayLarge?.copyWith(
+          fontSize: AppFont.display,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -1.4,
+          color: AppColors.ink,
+          fontFeatures: AppFont.tabularFigures,
+        ),
+        displayMedium: base.textTheme.displayMedium?.copyWith(
+          fontSize: AppFont.h3,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -1.0,
+          color: AppColors.ink,
+          fontFeatures: AppFont.tabularFigures,
+        ),
+        displaySmall: base.textTheme.displaySmall?.copyWith(
+          fontSize: AppFont.h4,
+          fontWeight: FontWeight.w700,
+          letterSpacing: -0.6,
+          color: AppColors.ink,
+          fontFeatures: AppFont.tabularFigures,
+        ),
+        headlineMedium: base.textTheme.headlineMedium?.copyWith(
+          fontSize: AppFont.lead,
+          fontWeight: FontWeight.w600,
+          color: AppColors.ink,
+        ),
+        titleLarge: base.textTheme.titleLarge?.copyWith(
+          fontSize: AppFont.title,
+          fontWeight: FontWeight.w600,
+          color: AppColors.ink,
+        ),
+        titleMedium: base.textTheme.titleMedium?.copyWith(
+          fontSize: AppFont.body,
+          fontWeight: FontWeight.w600,
+          color: AppColors.ink,
+        ),
+        bodyLarge: base.textTheme.bodyLarge?.copyWith(
+          fontSize: AppFont.body,
+          color: AppColors.ink,
+        ),
+        bodyMedium: base.textTheme.bodyMedium?.copyWith(
+          fontSize: AppFont.bodySm,
+          color: AppColors.ink,
+        ),
+        bodySmall: base.textTheme.bodySmall?.copyWith(
+          fontSize: AppFont.caption,
+          color: AppColors.inkSecondary,
+          letterSpacing: 0.2,
+        ),
+        labelLarge: base.textTheme.labelLarge?.copyWith(
+          fontWeight: FontWeight.w600,
+          color: AppColors.ink,
+        ),
+      );
 
   return base.copyWith(
     scaffoldBackgroundColor: AppColors.canvas,

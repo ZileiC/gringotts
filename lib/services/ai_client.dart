@@ -159,6 +159,52 @@ class AiClient {
     }
   }
 
+  /// One analysis / chat request. Returns the assistant text.
+  ///
+  /// Throws [AiTransportFailure] carrying the classified kind, so the page can
+  /// show the exact sentence from DESIGN_AI.md section 10 without ever reading
+  /// an exception message (which could echo request material).
+  Future<String> complete({
+    required AiSettings settings,
+    required String apiKey,
+    required List<Map<String, String>> messages,
+    int maxTokens = 600,
+  }) async {
+    if (apiKey.trim().isEmpty || settings.baseUrl.trim().isEmpty) {
+      throw const AiTransportFailure(AiErrorKind.notConfigured);
+    }
+    final Duration timeout = settings.timeoutSeconds <= 0
+        ? defaultTimeout
+        : Duration(seconds: settings.timeoutSeconds);
+    try {
+      final response = await transport.send(
+        uri: endpointFor(settings.baseUrl),
+        apiKey: apiKey,
+        body: jsonEncode(<String, dynamic>{
+          'model': settings.model,
+          'messages': messages,
+          'max_tokens': maxTokens,
+          'temperature': settings.temperature,
+          'stream': false,
+        }),
+        timeout: timeout,
+      );
+      final statusError = _errorForStatus(response.statusCode);
+      if (statusError != null) throw AiTransportFailure(statusError);
+      final text = _replyText(response.body);
+      if (text == null || text.trim().isEmpty) {
+        throw const AiTransportFailure(AiErrorKind.emptyReply);
+      }
+      return text.trim();
+    } on AiTransportFailure {
+      rethrow;
+    } on FormatException {
+      throw const AiTransportFailure(AiErrorKind.network);
+    } catch (_) {
+      throw const AiTransportFailure(AiErrorKind.network);
+    }
+  }
+
   static AiErrorKind? _errorForStatus(int statusCode) {
     if (statusCode >= 200 && statusCode < 300) return null;
     if (statusCode == 401 || statusCode == 403) return AiErrorKind.unauthorized;
@@ -167,20 +213,24 @@ class AiClient {
   }
 
   /// A 2xx answer is only "usable" when it carries non-empty assistant text.
-  static bool _hasReplyContent(String body) {
-    if (body.trim().isEmpty) return false;
+  static bool _hasReplyContent(String body) => _replyText(body) != null;
+
+  /// `choices[0].message.content`, or null when the shape is not usable.
+  static String? _replyText(String body) {
+    if (body.trim().isEmpty) return null;
     try {
       final decoded = jsonDecode(body);
-      if (decoded is! Map) return false;
+      if (decoded is! Map) return null;
       final choices = decoded['choices'];
-      if (choices is! List || choices.isEmpty) return false;
+      if (choices is! List || choices.isEmpty) return null;
       final first = choices.first;
-      if (first is! Map) return false;
+      if (first is! Map) return null;
       final message = first['message'];
       final content = message is Map ? message['content'] : null;
-      return content is String && content.trim().isNotEmpty;
+      if (content is! String || content.trim().isEmpty) return null;
+      return content;
     } on FormatException {
-      return false;
+      return null;
     }
   }
 }

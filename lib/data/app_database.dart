@@ -189,12 +189,59 @@ class BudgetMonths extends Table {
       ];
 }
 
-@DriftDatabase(tables: [Transactions, Categories, Assets, AssetPhotos, BudgetMonths])
+/// Cached AI analysis text, one live row per month + scope (DESIGN_AI.md s8).
+///
+/// Only the model's words and the input fingerprint live here - never money and
+/// never a transaction, so the cache cannot rebuild a ledger from the AI side.
+class AiAnalyses extends Table {
+  TextColumn get id => text().clientDefault(_newUuid)();
+
+  /// Calendar month key `YYYY-MM`.
+  TextColumn get yearMonth => text()();
+
+  /// What the text analyses: the month, or one report period.
+  TextColumn get scope => textEnum<AiAnalysisScope>()();
+
+  /// Stable hash of the aggregate input; equal means the cache stays valid.
+  TextColumn get fingerprint => text()();
+
+  /// The model's reply, as plain text.
+  TextColumn get body => text()();
+
+  /// Model id that produced [body].
+  TextColumn get model => text().withDefault(const Constant(''))();
+
+  DateTimeColumn get generatedAt => dateTime()();
+
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+
+  /// Tombstone timestamp; null means alive.
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+
+  @override
+  List<Set<Column>> get uniqueKeys => [
+        {yearMonth, scope},
+      ];
+}
+
+@DriftDatabase(tables: [
+  Transactions,
+  Categories,
+  Assets,
+  AssetPhotos,
+  BudgetMonths,
+  AiAnalyses,
+])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -228,6 +275,10 @@ class AppDatabase extends _$AppDatabase {
             // V2 -> V3: introduce budget_months. No backfill: months without a
             // budget are a normal state (home shows the onboarding card).
             await m.createTable(budgetMonths);
+          }
+          if (from < 5) {
+            // V4 -> V5 (T-16): the AI analysis cache. Additive only.
+            await m.createTable(aiAnalyses);
           }
           if (from < 4) {
             // V3 -> V4 (T-21): planned-savings confirmation state plus the

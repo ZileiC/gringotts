@@ -21,3 +21,9 @@ enum AssetCategory { hardCurrency, digital, nonStandard, ordinary, savings }
 /// `manual` is the only value used in M1.0; `screenshot` and `voice` are
 /// reserved for future milestones.
 enum TransactionSource { manual, screenshot, voice }
+
+/// What an AI analysis was produced for (DESIGN_AI.md section 8).
+///
+/// `month` is the AI page's monthly analysis; the three `report*` values are the
+/// statistics page's reading of one chart period.
+enum AiAnalysisScope { month, reportDay, reportMonth, reportYear }

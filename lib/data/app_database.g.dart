@@ -3078,6 +3078,634 @@ class BudgetMonthsCompanion extends UpdateCompanion<BudgetMonth> {
   }
 }
 
+class $AiAnalysesTable extends AiAnalyses
+    with TableInfo<$AiAnalysesTable, AiAnalyse> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $AiAnalysesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    clientDefault: _newUuid,
+  );
+  static const VerificationMeta _yearMonthMeta = const VerificationMeta(
+    'yearMonth',
+  );
+  @override
+  late final GeneratedColumn<String> yearMonth = GeneratedColumn<String>(
+    'year_month',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<AiAnalysisScope, String> scope =
+      GeneratedColumn<String>(
+        'scope',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<AiAnalysisScope>($AiAnalysesTable.$converterscope);
+  static const VerificationMeta _fingerprintMeta = const VerificationMeta(
+    'fingerprint',
+  );
+  @override
+  late final GeneratedColumn<String> fingerprint = GeneratedColumn<String>(
+    'fingerprint',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _bodyMeta = const VerificationMeta('body');
+  @override
+  late final GeneratedColumn<String> body = GeneratedColumn<String>(
+    'body',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _modelMeta = const VerificationMeta('model');
+  @override
+  late final GeneratedColumn<String> model = GeneratedColumn<String>(
+    'model',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(''),
+  );
+  static const VerificationMeta _generatedAtMeta = const VerificationMeta(
+    'generatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> generatedAt = GeneratedColumn<DateTime>(
+    'generated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> updatedAt = GeneratedColumn<DateTime>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+    defaultValue: currentDateAndTime,
+  );
+  static const VerificationMeta _deletedAtMeta = const VerificationMeta(
+    'deletedAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> deletedAt = GeneratedColumn<DateTime>(
+    'deleted_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    yearMonth,
+    scope,
+    fingerprint,
+    body,
+    model,
+    generatedAt,
+    createdAt,
+    updatedAt,
+    deletedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'ai_analyses';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<AiAnalyse> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    }
+    if (data.containsKey('year_month')) {
+      context.handle(
+        _yearMonthMeta,
+        yearMonth.isAcceptableOrUnknown(data['year_month']!, _yearMonthMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_yearMonthMeta);
+    }
+    if (data.containsKey('fingerprint')) {
+      context.handle(
+        _fingerprintMeta,
+        fingerprint.isAcceptableOrUnknown(
+          data['fingerprint']!,
+          _fingerprintMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_fingerprintMeta);
+    }
+    if (data.containsKey('body')) {
+      context.handle(
+        _bodyMeta,
+        body.isAcceptableOrUnknown(data['body']!, _bodyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_bodyMeta);
+    }
+    if (data.containsKey('model')) {
+      context.handle(
+        _modelMeta,
+        model.isAcceptableOrUnknown(data['model']!, _modelMeta),
+      );
+    }
+    if (data.containsKey('generated_at')) {
+      context.handle(
+        _generatedAtMeta,
+        generatedAt.isAcceptableOrUnknown(
+          data['generated_at']!,
+          _generatedAtMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_generatedAtMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
+    if (data.containsKey('deleted_at')) {
+      context.handle(
+        _deletedAtMeta,
+        deletedAt.isAcceptableOrUnknown(data['deleted_at']!, _deletedAtMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  List<Set<GeneratedColumn>> get uniqueKeys => [
+    {yearMonth, scope},
+  ];
+  @override
+  AiAnalyse map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return AiAnalyse(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      yearMonth: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}year_month'],
+      )!,
+      scope: $AiAnalysesTable.$converterscope.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}scope'],
+        )!,
+      ),
+      fingerprint: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}fingerprint'],
+      )!,
+      body: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}body'],
+      )!,
+      model: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}model'],
+      )!,
+      generatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}generated_at'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}updated_at'],
+      )!,
+      deletedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}deleted_at'],
+      ),
+    );
+  }
+
+  @override
+  $AiAnalysesTable createAlias(String alias) {
+    return $AiAnalysesTable(attachedDatabase, alias);
+  }
+
+  static JsonTypeConverter2<AiAnalysisScope, String, String> $converterscope =
+      const EnumNameConverter<AiAnalysisScope>(AiAnalysisScope.values);
+}
+
+class AiAnalyse extends DataClass implements Insertable<AiAnalyse> {
+  final String id;
+
+  /// Calendar month key `YYYY-MM`.
+  final String yearMonth;
+
+  /// What the text analyses: the month, or one report period.
+  final AiAnalysisScope scope;
+
+  /// Stable hash of the aggregate input; equal means the cache stays valid.
+  final String fingerprint;
+
+  /// The model's reply, as plain text.
+  final String body;
+
+  /// Model id that produced [body].
+  final String model;
+  final DateTime generatedAt;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  /// Tombstone timestamp; null means alive.
+  final DateTime? deletedAt;
+  const AiAnalyse({
+    required this.id,
+    required this.yearMonth,
+    required this.scope,
+    required this.fingerprint,
+    required this.body,
+    required this.model,
+    required this.generatedAt,
+    required this.createdAt,
+    required this.updatedAt,
+    this.deletedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['year_month'] = Variable<String>(yearMonth);
+    {
+      map['scope'] = Variable<String>(
+        $AiAnalysesTable.$converterscope.toSql(scope),
+      );
+    }
+    map['fingerprint'] = Variable<String>(fingerprint);
+    map['body'] = Variable<String>(body);
+    map['model'] = Variable<String>(model);
+    map['generated_at'] = Variable<DateTime>(generatedAt);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    map['updated_at'] = Variable<DateTime>(updatedAt);
+    if (!nullToAbsent || deletedAt != null) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt);
+    }
+    return map;
+  }
+
+  AiAnalysesCompanion toCompanion(bool nullToAbsent) {
+    return AiAnalysesCompanion(
+      id: Value(id),
+      yearMonth: Value(yearMonth),
+      scope: Value(scope),
+      fingerprint: Value(fingerprint),
+      body: Value(body),
+      model: Value(model),
+      generatedAt: Value(generatedAt),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      deletedAt: deletedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(deletedAt),
+    );
+  }
+
+  factory AiAnalyse.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return AiAnalyse(
+      id: serializer.fromJson<String>(json['id']),
+      yearMonth: serializer.fromJson<String>(json['yearMonth']),
+      scope: $AiAnalysesTable.$converterscope.fromJson(
+        serializer.fromJson<String>(json['scope']),
+      ),
+      fingerprint: serializer.fromJson<String>(json['fingerprint']),
+      body: serializer.fromJson<String>(json['body']),
+      model: serializer.fromJson<String>(json['model']),
+      generatedAt: serializer.fromJson<DateTime>(json['generatedAt']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      deletedAt: serializer.fromJson<DateTime?>(json['deletedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'yearMonth': serializer.toJson<String>(yearMonth),
+      'scope': serializer.toJson<String>(
+        $AiAnalysesTable.$converterscope.toJson(scope),
+      ),
+      'fingerprint': serializer.toJson<String>(fingerprint),
+      'body': serializer.toJson<String>(body),
+      'model': serializer.toJson<String>(model),
+      'generatedAt': serializer.toJson<DateTime>(generatedAt),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'deletedAt': serializer.toJson<DateTime?>(deletedAt),
+    };
+  }
+
+  AiAnalyse copyWith({
+    String? id,
+    String? yearMonth,
+    AiAnalysisScope? scope,
+    String? fingerprint,
+    String? body,
+    String? model,
+    DateTime? generatedAt,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    Value<DateTime?> deletedAt = const Value.absent(),
+  }) => AiAnalyse(
+    id: id ?? this.id,
+    yearMonth: yearMonth ?? this.yearMonth,
+    scope: scope ?? this.scope,
+    fingerprint: fingerprint ?? this.fingerprint,
+    body: body ?? this.body,
+    model: model ?? this.model,
+    generatedAt: generatedAt ?? this.generatedAt,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    deletedAt: deletedAt.present ? deletedAt.value : this.deletedAt,
+  );
+  AiAnalyse copyWithCompanion(AiAnalysesCompanion data) {
+    return AiAnalyse(
+      id: data.id.present ? data.id.value : this.id,
+      yearMonth: data.yearMonth.present ? data.yearMonth.value : this.yearMonth,
+      scope: data.scope.present ? data.scope.value : this.scope,
+      fingerprint: data.fingerprint.present
+          ? data.fingerprint.value
+          : this.fingerprint,
+      body: data.body.present ? data.body.value : this.body,
+      model: data.model.present ? data.model.value : this.model,
+      generatedAt: data.generatedAt.present
+          ? data.generatedAt.value
+          : this.generatedAt,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AiAnalyse(')
+          ..write('id: $id, ')
+          ..write('yearMonth: $yearMonth, ')
+          ..write('scope: $scope, ')
+          ..write('fingerprint: $fingerprint, ')
+          ..write('body: $body, ')
+          ..write('model: $model, ')
+          ..write('generatedAt: $generatedAt, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    yearMonth,
+    scope,
+    fingerprint,
+    body,
+    model,
+    generatedAt,
+    createdAt,
+    updatedAt,
+    deletedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is AiAnalyse &&
+          other.id == this.id &&
+          other.yearMonth == this.yearMonth &&
+          other.scope == this.scope &&
+          other.fingerprint == this.fingerprint &&
+          other.body == this.body &&
+          other.model == this.model &&
+          other.generatedAt == this.generatedAt &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.deletedAt == this.deletedAt);
+}
+
+class AiAnalysesCompanion extends UpdateCompanion<AiAnalyse> {
+  final Value<String> id;
+  final Value<String> yearMonth;
+  final Value<AiAnalysisScope> scope;
+  final Value<String> fingerprint;
+  final Value<String> body;
+  final Value<String> model;
+  final Value<DateTime> generatedAt;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<DateTime?> deletedAt;
+  final Value<int> rowid;
+  const AiAnalysesCompanion({
+    this.id = const Value.absent(),
+    this.yearMonth = const Value.absent(),
+    this.scope = const Value.absent(),
+    this.fingerprint = const Value.absent(),
+    this.body = const Value.absent(),
+    this.model = const Value.absent(),
+    this.generatedAt = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  AiAnalysesCompanion.insert({
+    this.id = const Value.absent(),
+    required String yearMonth,
+    required AiAnalysisScope scope,
+    required String fingerprint,
+    required String body,
+    this.model = const Value.absent(),
+    required DateTime generatedAt,
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : yearMonth = Value(yearMonth),
+       scope = Value(scope),
+       fingerprint = Value(fingerprint),
+       body = Value(body),
+       generatedAt = Value(generatedAt);
+  static Insertable<AiAnalyse> custom({
+    Expression<String>? id,
+    Expression<String>? yearMonth,
+    Expression<String>? scope,
+    Expression<String>? fingerprint,
+    Expression<String>? body,
+    Expression<String>? model,
+    Expression<DateTime>? generatedAt,
+    Expression<DateTime>? createdAt,
+    Expression<DateTime>? updatedAt,
+    Expression<DateTime>? deletedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (yearMonth != null) 'year_month': yearMonth,
+      if (scope != null) 'scope': scope,
+      if (fingerprint != null) 'fingerprint': fingerprint,
+      if (body != null) 'body': body,
+      if (model != null) 'model': model,
+      if (generatedAt != null) 'generated_at': generatedAt,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (deletedAt != null) 'deleted_at': deletedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  AiAnalysesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? yearMonth,
+    Value<AiAnalysisScope>? scope,
+    Value<String>? fingerprint,
+    Value<String>? body,
+    Value<String>? model,
+    Value<DateTime>? generatedAt,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<DateTime?>? deletedAt,
+    Value<int>? rowid,
+  }) {
+    return AiAnalysesCompanion(
+      id: id ?? this.id,
+      yearMonth: yearMonth ?? this.yearMonth,
+      scope: scope ?? this.scope,
+      fingerprint: fingerprint ?? this.fingerprint,
+      body: body ?? this.body,
+      model: model ?? this.model,
+      generatedAt: generatedAt ?? this.generatedAt,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      deletedAt: deletedAt ?? this.deletedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (yearMonth.present) {
+      map['year_month'] = Variable<String>(yearMonth.value);
+    }
+    if (scope.present) {
+      map['scope'] = Variable<String>(
+        $AiAnalysesTable.$converterscope.toSql(scope.value),
+      );
+    }
+    if (fingerprint.present) {
+      map['fingerprint'] = Variable<String>(fingerprint.value);
+    }
+    if (body.present) {
+      map['body'] = Variable<String>(body.value);
+    }
+    if (model.present) {
+      map['model'] = Variable<String>(model.value);
+    }
+    if (generatedAt.present) {
+      map['generated_at'] = Variable<DateTime>(generatedAt.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<DateTime>(updatedAt.value);
+    }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<DateTime>(deletedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('AiAnalysesCompanion(')
+          ..write('id: $id, ')
+          ..write('yearMonth: $yearMonth, ')
+          ..write('scope: $scope, ')
+          ..write('fingerprint: $fingerprint, ')
+          ..write('body: $body, ')
+          ..write('model: $model, ')
+          ..write('generatedAt: $generatedAt, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('deletedAt: $deletedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -3086,6 +3714,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $AssetsTable assets = $AssetsTable(this);
   late final $AssetPhotosTable assetPhotos = $AssetPhotosTable(this);
   late final $BudgetMonthsTable budgetMonths = $BudgetMonthsTable(this);
+  late final $AiAnalysesTable aiAnalyses = $AiAnalysesTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -3096,6 +3725,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     assets,
     assetPhotos,
     budgetMonths,
+    aiAnalyses,
   ];
 }
 
@@ -5009,6 +5639,310 @@ typedef $$BudgetMonthsTableProcessedTableManager =
       BudgetMonth,
       PrefetchHooks Function()
     >;
+typedef $$AiAnalysesTableCreateCompanionBuilder = AiAnalysesCompanion Function({
+  Value<String> id,
+  required String yearMonth,
+  required AiAnalysisScope scope,
+  required String fingerprint,
+  required String body,
+  Value<String> model,
+  required DateTime generatedAt,
+  Value<DateTime> createdAt,
+  Value<DateTime> updatedAt,
+  Value<DateTime?> deletedAt,
+  Value<int> rowid,
+});
+typedef $$AiAnalysesTableUpdateCompanionBuilder = AiAnalysesCompanion Function({
+  Value<String> id,
+  Value<String> yearMonth,
+  Value<AiAnalysisScope> scope,
+  Value<String> fingerprint,
+  Value<String> body,
+  Value<String> model,
+  Value<DateTime> generatedAt,
+  Value<DateTime> createdAt,
+  Value<DateTime> updatedAt,
+  Value<DateTime?> deletedAt,
+  Value<int> rowid,
+});
+
+class $$AiAnalysesTableFilterComposer
+    extends Composer<_$AppDatabase, $AiAnalysesTable> {
+  $$AiAnalysesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get yearMonth => $composableBuilder(
+    column: $table.yearMonth,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<AiAnalysisScope, AiAnalysisScope, String>
+  get scope => $composableBuilder(
+    column: $table.scope,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<String> get fingerprint => $composableBuilder(
+    column: $table.fingerprint,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get model => $composableBuilder(
+    column: $table.model,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get generatedAt => $composableBuilder(
+    column: $table.generatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$AiAnalysesTableOrderingComposer
+    extends Composer<_$AppDatabase, $AiAnalysesTable> {
+  $$AiAnalysesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get yearMonth => $composableBuilder(
+    column: $table.yearMonth,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get scope => $composableBuilder(
+    column: $table.scope,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get fingerprint => $composableBuilder(
+    column: $table.fingerprint,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get body => $composableBuilder(
+    column: $table.body,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get model => $composableBuilder(
+    column: $table.model,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get generatedAt => $composableBuilder(
+    column: $table.generatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$AiAnalysesTableAnnotationComposer
+    extends Composer<_$AppDatabase, $AiAnalysesTable> {
+  $$AiAnalysesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get yearMonth =>
+      $composableBuilder(column: $table.yearMonth, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<AiAnalysisScope, String> get scope =>
+      $composableBuilder(column: $table.scope, builder: (column) => column);
+
+  GeneratedColumn<String> get fingerprint => $composableBuilder(
+    column: $table.fingerprint,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get body =>
+      $composableBuilder(column: $table.body, builder: (column) => column);
+
+  GeneratedColumn<String> get model =>
+      $composableBuilder(column: $table.model, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get generatedAt => $composableBuilder(
+    column: $table.generatedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
+}
+
+class $$AiAnalysesTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $AiAnalysesTable,
+          AiAnalyse,
+          $$AiAnalysesTableFilterComposer,
+          $$AiAnalysesTableOrderingComposer,
+          $$AiAnalysesTableAnnotationComposer,
+          $$AiAnalysesTableCreateCompanionBuilder,
+          $$AiAnalysesTableUpdateCompanionBuilder,
+          (
+            AiAnalyse,
+            BaseReferences<_$AppDatabase, $AiAnalysesTable, AiAnalyse>,
+          ),
+          AiAnalyse,
+          PrefetchHooks Function()
+        > {
+  $$AiAnalysesTableTableManager(_$AppDatabase db, $AiAnalysesTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$AiAnalysesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$AiAnalysesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$AiAnalysesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> yearMonth = const Value.absent(),
+                Value<AiAnalysisScope> scope = const Value.absent(),
+                Value<String> fingerprint = const Value.absent(),
+                Value<String> body = const Value.absent(),
+                Value<String> model = const Value.absent(),
+                Value<DateTime> generatedAt = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> deletedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AiAnalysesCompanion(
+                id: id,
+                yearMonth: yearMonth,
+                scope: scope,
+                fingerprint: fingerprint,
+                body: body,
+                model: model,
+                generatedAt: generatedAt,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                required String yearMonth,
+                required AiAnalysisScope scope,
+                required String fingerprint,
+                required String body,
+                Value<String> model = const Value.absent(),
+                required DateTime generatedAt,
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<DateTime?> deletedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => AiAnalysesCompanion.insert(
+                id: id,
+                yearMonth: yearMonth,
+                scope: scope,
+                fingerprint: fingerprint,
+                body: body,
+                model: model,
+                generatedAt: generatedAt,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                deletedAt: deletedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$AiAnalysesTable, AiAnalyse>(table),
+                  BaseReferences<_$AppDatabase, $AiAnalysesTable, AiAnalyse>(
+                    db,
+                    table,
+                    e,
+                  ),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$AiAnalysesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $AiAnalysesTable,
+      AiAnalyse,
+      $$AiAnalysesTableFilterComposer,
+      $$AiAnalysesTableOrderingComposer,
+      $$AiAnalysesTableAnnotationComposer,
+      $$AiAnalysesTableCreateCompanionBuilder,
+      $$AiAnalysesTableUpdateCompanionBuilder,
+      (AiAnalyse, BaseReferences<_$AppDatabase, $AiAnalysesTable, AiAnalyse>),
+      AiAnalyse,
+      PrefetchHooks Function()
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -5023,4 +5957,6 @@ class $AppDatabaseManager {
       $$AssetPhotosTableTableManager(_db, _db.assetPhotos);
   $$BudgetMonthsTableTableManager get budgetMonths =>
       $$BudgetMonthsTableTableManager(_db, _db.budgetMonths);
+  $$AiAnalysesTableTableManager get aiAnalyses =>
+      $$AiAnalysesTableTableManager(_db, _db.aiAnalyses);
 }

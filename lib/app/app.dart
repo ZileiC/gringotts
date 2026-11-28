@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/app_database.dart';
+import '../data/repositories/ai_analysis_repository.dart';
 import '../data/repositories/asset_photo_repository.dart';
 import '../data/repositories/budget_repository.dart';
 import '../data/repositories/repositories.dart';
@@ -60,6 +61,12 @@ final Provider<AssetPhotoRepository> assetPhotoRepositoryProvider =
 final Provider<BudgetRepository> budgetRepositoryProvider =
     Provider<BudgetRepository>((ref) {
   return BudgetRepository(ref.watch(databaseProvider));
+});
+
+/// AI analysis cache (T-16): one live row per month + scope.
+final Provider<AiAnalysisRepository> aiAnalysisRepositoryProvider =
+    Provider<AiAnalysisRepository>((ref) {
+  return AiAnalysisRepository(ref.watch(databaseProvider));
 });
 
 /// Root widget of the app. Theme setup only; M1.0 skeleton page.

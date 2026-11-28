@@ -1,47 +1,141 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../app/app.dart';
+import '../services/ai_analysis.dart';
 import '../services/ai_providers.dart';
+import '../ui/month_popover.dart';
+import '../ui/motion.dart';
 import '../ui/tokens.dart';
 import 'ai_config_page.dart';
 
 /// AI tab: the fourth peer tab of the M2.0 IA (分析  AI  资产  统计).
 ///
-/// T-15 ships the unconfigured guide state only (DESIGN_AI.md section 2.2 item
-/// 5). The month button, the analysis card, the conversation list and the
-/// 唤醒 AI key belong to T-16 / T-17; nothing here fabricates data.
-class AiPage extends ConsumerWidget {
+/// T-16 renders the monthly analysis for the shared selected month: cache
+/// first, one request only when the aggregate fingerprint changed. The
+/// conversation list and the 唤醒 AI key arrive with T-17.
+class AiPage extends ConsumerStatefulWidget {
   const AiPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final configured =
-        ref.watch(aiConfigProvider).value?.configured ?? false;
+  ConsumerState<AiPage> createState() => _AiPageState();
+}
+
+class _AiPageState extends ConsumerState<AiPage> {
+  bool _monthOpen = false;
+  bool _busy = false;
+  String? _loadedKey;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ensureLoaded());
+  }
+
+  /// One load per (month, configured) pair; month changes and configuration
+  /// changes both re-run it.
+  void _ensureLoaded() {
+    if (!mounted) return;
+    final month = ref.read(selectedMonthProvider);
+    final configured = ref.read(aiConfigProvider).value?.configured ?? false;
+    final key = '${month.year}-${month.month}-$configured';
+    if (_loadedKey == key) return;
+    _loadedKey = key;
+    if (configured) unawaited(ref.read(aiMonthlyAnalysisProvider.notifier).load());
+  }
+
+  Future<void> _regenerate() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    await ref.read(aiMonthlyAnalysisProvider.notifier).load(force: true);
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(selectedMonthProvider, (_, _) => _ensureLoaded());
+    ref.listen(aiConfigProvider, (_, _) => _ensureLoaded());
+
+    final month = ref.watch(selectedMonthProvider);
+    final config = ref.watch(aiConfigProvider).value;
+    final configured = config?.configured ?? false;
+    final analysis = ref.watch(aiMonthlyAnalysisProvider);
+    final now = DateTime.now();
+    final isCurrentMonth = month.year == now.year && month.month == now.month;
+
     return Scaffold(
       key: const Key('ai_page'),
       backgroundColor: AppColors.canvas,
       body: SafeArea(
-        child: Column(
+        child: Stack(
           children: [
-            const _AiTopBar(),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(
-                  AppSpacing.m,
-                  AppSpacing.s,
-                  AppSpacing.m,
-                  AppSpacing.xl,
+            Column(
+              children: [
+                _AiTopBar(
+                  month: month,
+                  open: _monthOpen,
+                  configured: configured,
+                  canRegenerate: isCurrentMonth,
+                  busy: _busy,
+                  onMonth: () => setState(() => _monthOpen = !_monthOpen),
+                  onRegenerate: _regenerate,
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (!configured) const _UnconfiguredGuide(),
-                    if (!configured) const SizedBox(height: AppSpacing.m),
-                    const _ComingCard(),
-                  ],
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.analysisPadH,
+                      AppSpacing.analysisTop,
+                      AppSpacing.analysisPadH,
+                      AppSpacing.analysisTail,
+                    ),
+                    children: [
+                      if (!configured) ...[
+                        const _UnconfiguredGuide(),
+                        const SizedBox(height: AppSpacing.m),
+                        const _ComingCard(),
+                      ] else if (!isCurrentMonth)
+                        _HistoryNote(month: month)
+                      else
+                        _AnalysisCard(
+                          analysis: analysis,
+                          busy: _busy,
+                          onRefresh: _regenerate,
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (_monthOpen) ...[
+              Positioned.fill(
+                child: GestureDetector(
+                  key: const Key('ai_month_scrim'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => setState(() => _monthOpen = false),
                 ),
               ),
-            ),
+              Positioned(
+                left: AppSpacing.analysisPadH,
+                top: AppSpacing.analysisTopBar,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.sizeOf(context).height -
+                        AppSpacing.analysisTopBar -
+                        AppSpacing.m,
+                  ),
+                  child: MonthPopover(
+                    selected: month,
+                    today: now,
+                    onPick: (picked) {
+                      ref.read(selectedMonthProvider.notifier).select(picked);
+                      setState(() => _monthOpen = false);
+                    },
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -50,27 +144,97 @@ class AiPage extends ConsumerWidget {
 }
 
 class _AiTopBar extends StatelessWidget {
-  const _AiTopBar();
+  const _AiTopBar({
+    required this.month,
+    required this.open,
+    required this.configured,
+    required this.canRegenerate,
+    required this.busy,
+    required this.onMonth,
+    required this.onRegenerate,
+  });
+
+  final DateTime month;
+  final bool open;
+  final bool configured;
+  final bool canRegenerate;
+  final bool busy;
+  final VoidCallback onMonth;
+  final VoidCallback onRegenerate;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: AppSpacing.topBarHeight,
+      height: AppSpacing.analysisTopBar,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.s),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.analysisPadH,
+        ),
         child: Row(
           children: [
-            const SizedBox(width: AppSpacing.s),
             const Text(
               'AI',
               style: TextStyle(
-                fontFamily: AppFont.uiFamily,
-                fontSize: AppFont.title,
-                fontWeight: FontWeight.w600,
+                fontFamily: AppFont.sansFamily,
+                fontSize: 15,
+                height: 20 / 15,
+                fontWeight: FontWeight.w500,
                 color: AppColors.ink,
               ),
             ),
+            const SizedBox(width: AppSpacing.m),
+            GestureDetector(
+              onTap: onMonth,
+              child: SizedBox(
+                key: const Key('ai_month_button'),
+                height: 44,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '${month.year} 年 ${month.month} 月',
+                      style: const TextStyle(
+                        fontFamily: AppFont.sansFamily,
+                        fontSize: 15,
+                        height: 20 / 15,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.ink,
+                        fontFeatures: AppFont.tabularFigures,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    AnimatedRotation(
+                      turns: open ? 0.5 : 0,
+                      duration: AppMotion.caretTurn,
+                      curve: Curves.easeOutCubic,
+                      child: const Icon(
+                        Icons.keyboard_arrow_down,
+                        size: 18,
+                        color: AppColors.inkSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
             const Spacer(),
+            if (configured && canRegenerate)
+              TextButton(
+                key: const Key('ai_reanalyze'),
+                onPressed: busy ? null : onRegenerate,
+                style: TextButton.styleFrom(
+                  minimumSize: Size.zero,
+                  padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  foregroundColor: AppColors.goldAccent,
+                  disabledForegroundColor: AppColors.inkSecondary,
+                  textStyle: const TextStyle(
+                    fontFamily: AppFont.sansFamily,
+                    fontSize: 13,
+                  ),
+                ),
+                child: Text(busy ? '分析中…' : '重新分析'),
+              ),
             IconButton(
               key: const Key('ai_config_entry'),
               tooltip: 'AI 配置',
@@ -90,6 +254,205 @@ class _AiTopBar extends StatelessWidget {
   }
 }
 
+/// The monthly analysis: title + generation time, 2-4 conclusions with their
+/// basis lines, and the one-line privacy reminder with the refresh action.
+class _AnalysisCard extends StatelessWidget {
+  const _AnalysisCard({
+    required this.analysis,
+    required this.busy,
+    required this.onRefresh,
+  });
+
+  final AiMonthlyAnalysis analysis;
+  final bool busy;
+  final VoidCallback onRefresh;
+
+  @override
+  Widget build(BuildContext context) {
+    final time = analysis.generatedAt;
+    final clock = time == null
+        ? null
+        : '${time.hour.toString().padLeft(2, '0')}:'
+            '${time.minute.toString().padLeft(2, '0')}';
+    return Column(
+      key: const Key('ai_analysis_card'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Text(
+              '本月分析 · ${(analysis.generatedAt ?? DateTime.now()).month} 月',
+              style: const TextStyle(
+                fontFamily: AppFont.serifFamily,
+                fontSize: AppFont.sectionTitle,
+                height: AppFont.sectionTitleLine / AppFont.sectionTitle,
+                fontWeight: FontWeight.w500,
+                color: AppColors.ink,
+              ),
+            ),
+            const Spacer(),
+            if (clock != null)
+              Text(
+                clock,
+                key: const Key('ai_analysis_time'),
+                style: const TextStyle(
+                  fontFamily: AppFont.sansFamily,
+                  fontSize: AppFont.smallLine,
+                  height: 16 / 12,
+                  color: AppColors.inkSecondary,
+                  fontFeatures: AppFont.tabularFigures,
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        const Divider(height: 1, thickness: 1, color: AppColors.hairline),
+        if (analysis.isEmpty && !busy)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 20),
+            child: Text(
+              '这个月还没有记录，先记一笔再来问。',
+              key: const Key('ai_empty_month'),
+              style: _St.body,
+            ),
+          )
+        else
+          for (var i = 0; i < analysis.suggestions.length; i++)
+            Padding(
+              key: Key('ai_suggestion_$i'),
+              padding: const EdgeInsets.only(top: 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    analysis.suggestions[i].text,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: AppFont.sansFamily,
+                      fontSize: 15,
+                      height: 22 / 15,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  if (analysis.suggestions[i].basis != null) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      '依据：${analysis.suggestions[i].basis}',
+                      key: Key('ai_basis_$i'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontFamily: AppFont.sansFamily,
+                        fontSize: AppFont.smallLine,
+                        height: 16 / 12,
+                        color: AppColors.inkSecondary,
+                        fontFeatures: AppFont.tabularFigures,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        if (analysis.notice != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              analysis.notice!,
+              key: const Key('ai_notice'),
+              style: const TextStyle(
+                fontFamily: AppFont.sansFamily,
+                fontSize: AppFont.smallLine,
+                height: 16 / 12,
+                color: AppColors.semanticExpense,
+              ),
+            ),
+          ),
+        const SizedBox(height: 14),
+        const Divider(height: 1, thickness: 1, color: AppColors.hairline),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                '数据为聚合统计，不含原始流水',
+                style: TextStyle(
+                  fontFamily: AppFont.sansFamily,
+                  fontSize: AppFont.smallLine,
+                  height: 16 / 12,
+                  color: AppColors.inkSecondary,
+                ),
+              ),
+            ),
+            TouchedScale(
+              pressedScale: 0.96,
+              onTap: busy ? null : onRefresh,
+              child: Text(
+                busy ? '分析中…' : '刷新',
+                key: const Key('ai_refresh'),
+                style: TextStyle(
+                  fontFamily: AppFont.sansFamily,
+                  fontSize: 13,
+                  height: 18 / 13,
+                  fontWeight: FontWeight.w500,
+                  color: busy ? AppColors.inkSecondary : AppColors.goldAccent,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// A month before the current one: the analysis is never back-filled.
+class _HistoryNote extends StatelessWidget {
+  const _HistoryNote({required this.month});
+
+  final DateTime month;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      key: const Key('ai_history_note'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '${month.month} 月没有生成过分析。',
+          style: const TextStyle(
+            fontFamily: AppFont.sansFamily,
+            fontSize: 15,
+            height: 22 / 15,
+            fontWeight: FontWeight.w500,
+            color: AppColors.ink,
+          ),
+        ),
+        const SizedBox(height: 6),
+        const Text(
+          '分析只对当下生成的月份保存。',
+          style: TextStyle(
+            fontFamily: AppFont.sansFamily,
+            fontSize: AppFont.smallLine,
+            height: 16 / 12,
+            color: AppColors.inkSecondary,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+abstract final class _St {
+  static const TextStyle body = TextStyle(
+    fontFamily: AppFont.sansFamily,
+    fontSize: AppFont.smallLine,
+    height: 16 / 12,
+    color: AppColors.inkSecondary,
+  );
+}
+
 class _UnconfiguredGuide extends StatelessWidget {
   const _UnconfiguredGuide();
 
@@ -103,6 +466,7 @@ class _UnconfiguredGuide extends StatelessWidget {
           const Text(
             '先接一个 AI 服务商',
             style: TextStyle(
+              fontFamily: AppFont.sansFamily,
               fontSize: AppFont.title,
               fontWeight: FontWeight.w600,
               color: AppColors.ink,
@@ -112,6 +476,7 @@ class _UnconfiguredGuide extends StatelessWidget {
           const Text(
             '自带一个 key；key 只存在手机的安全存储里，我们不会拿走它。',
             style: TextStyle(
+              fontFamily: AppFont.sansFamily,
               fontSize: AppFont.bodySm,
               color: AppColors.inkSecondary,
             ),
@@ -157,6 +522,7 @@ class _ComingCard extends StatelessWidget {
           Text(
             '配好之后这页会有',
             style: TextStyle(
+              fontFamily: AppFont.sansFamily,
               fontSize: AppFont.body,
               fontWeight: FontWeight.w600,
               color: AppColors.ink,
@@ -195,6 +561,7 @@ class _ComingRow extends StatelessWidget {
         Text(
           label,
           style: const TextStyle(
+            fontFamily: AppFont.sansFamily,
             fontSize: AppFont.bodySm,
             color: AppColors.inkSecondary,
           ),

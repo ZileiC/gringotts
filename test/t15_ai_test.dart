@@ -4,8 +4,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:drift/native.dart';
+import 'package:gringotts/app/app.dart';
+import 'package:gringotts/data/app_database.dart';
 import 'package:gringotts/pages/ai_config_page.dart';
 import 'package:gringotts/pages/ai_page.dart';
+import 'package:gringotts/services/ai_analysis.dart';
 import 'package:gringotts/services/ai_client.dart';
 import 'package:gringotts/services/ai_key_store.dart';
 import 'package:gringotts/services/ai_providers.dart';
@@ -36,6 +40,18 @@ class _FakeTransport implements AiTransport {
       onSend(uri, apiKey, body);
 }
 
+
+/// The T-15 configured-state check only needs the page chrome, not the analysis
+/// pipeline (T-16 covers that); this controller keeps load() a no-op so the
+/// widget test never races repository streams.
+class _NoopController extends AiAnalysisController {
+  @override
+  AiMonthlyAnalysis build() => const AiMonthlyAnalysis();
+
+  @override
+  Future<void> load({bool force = false}) async {}
+}
+
 const String _okBody = '{"choices":[{"message":{"content":"pong"}}]}';
 
 Future<void> pumpConfig(
@@ -56,10 +72,22 @@ Future<void> pumpConfig(
   await tester.pumpAndSettle();
 }
 
-Future<void> pumpAiPage(WidgetTester tester, AiKeyStore store) async {
+Future<void> pumpAiPage(
+  WidgetTester tester,
+  AiKeyStore store, {
+  AppDatabase? db,
+  AiTransport? transport,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [aiKeyStoreProvider.overrideWithValue(store)],
+      overrides: [
+        aiKeyStoreProvider.overrideWithValue(store),
+        if (db != null) databaseProvider.overrideWithValue(db),
+        if (transport != null)
+          aiClientProvider.overrideWithValue(AiClient(transport: transport)),
+        if (db != null)
+          aiMonthlyAnalysisProvider.overrideWith(_NoopController.new),
+      ],
       child: MaterialApp(theme: buildAppTheme(), home: const AiPage()),
     ),
   );
@@ -291,9 +319,22 @@ void main() {
 
   testWidgets('T-15 AI tab drops the guide once a key is stored',
       (tester) async {
-    await pumpAiPage(tester, InMemoryAiKeyStore(apiKey: 'sk-stored'));
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final migrator = db.createMigrator();
+    await migrator.createAll();
+    await db.migration.onCreate(migrator);
+    await pumpAiPage(
+      tester,
+      InMemoryAiKeyStore(apiKey: 'sk-stored'),
+      db: db,
+      transport: _FakeTransport(
+        (_, _, _) async => const AiHttpResponse(200, _okBody),
+      ),
+    );
     expect(find.byKey(const Key('ai_unconfigured_guide')), findsNothing);
-    expect(find.byKey(const Key('ai_coming_card')), findsOneWidget);
+    expect(find.byKey(const Key('ai_coming_card')), findsNothing);
+    expect(find.byKey(const Key('ai_analysis_card')), findsOneWidget);
     await disposeTree(tester);
   });
 }

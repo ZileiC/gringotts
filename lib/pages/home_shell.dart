@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../ui/line_icons.dart';
+import '../ui/ai_chat_sheet.dart';
+import '../ui/motion.dart';
 import '../ui/tokens.dart';
 import 'ai_page.dart';
 import 'assets_page.dart';
@@ -50,12 +53,114 @@ class _HomeShellState extends State<HomeShell> {
           const StatsPage(),
         ],
       ),
-      bottomNavigationBar: _BottomTabs(
-        index: _index,
-        onSelect: (i) => setState(() => _index = i),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // The wake key is the AI page's own primary action and appears on no
+          // other tab (DESIGN_AI.md section 3).
+          if (_index == 1) const _WakeAiBar(),
+          _BottomTabs(
+            index: _index,
+            onSelect: (i) => setState(() => _index = i),
+          ),
+        ],
       ),
     );
   }
+}
+
+/// Solid gold wake key, sitting directly above the tab row on the AI page.
+class _WakeAiBar extends StatelessWidget {
+  const _WakeAiBar();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      color: AppColors.canvas,
+      padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
+      child: TouchedScale(
+        pressedScale: 0.98,
+        onPressHaptic: () => HapticFeedback.mediumImpact(),
+        onTap: () => showAiChatSheet(context),
+        child: Container(
+          key: const Key('ai_wake_button'),
+          height: 46,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: AppColors.goldAccent,
+            borderRadius: BorderRadius.circular(AppRadius.m),
+          ),
+          child: const Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              SizedBox(
+                width: 16,
+                height: 16,
+                child: CustomPaint(painter: _StarPainter()),
+              ),
+              SizedBox(width: 8),
+              Text(
+                '唤醒 AI',
+                style: TextStyle(
+                  fontFamily: AppFont.sansFamily,
+                  fontSize: 15,
+                  height: 20 / 15,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.onGold,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The hand-drawn four-point star of the AI tab: four lines through one centre,
+/// round caps, inset by half a stroke so the point reaches the box edge exactly.
+class _StarPainter extends CustomPainter {
+  const _StarPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const stroke = 1.75;
+    final center = Offset(size.width / 2, size.height / 2);
+    final long = size.width / 2 - stroke / 2;
+    final short = long * 0.42;
+    final paint = Paint()
+      ..color = AppColors.onGold
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    // Vertical and horizontal axes, then the two short diagonals.
+    canvas.drawLine(
+      Offset(center.dx, center.dy - long),
+      Offset(center.dx, center.dy + long),
+      paint,
+    );
+    canvas.drawLine(
+      Offset(center.dx - long, center.dy),
+      Offset(center.dx + long, center.dy),
+      paint,
+    );
+    for (final dir in <Offset>[
+      const Offset(1, 1),
+      const Offset(1, -1),
+      const Offset(-1, 1),
+      const Offset(-1, -1),
+    ]) {
+      final unit = dir / dir.distance;
+      canvas.drawLine(
+        center + unit * short * 0.2,
+        center + unit * short,
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _StarPainter oldDelegate) => false;
 }
 
 /// Bottom bar (T-14b / DESIGN_MAIN section 8.3 + DESIGN_AI.md section 1):

@@ -5,10 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/app.dart';
 import '../services/ai_analysis.dart';
+import '../services/ai_chat_providers.dart';
 import '../services/ai_providers.dart';
+import '../ui/ai_chat_sheet.dart';
+import 'ai_suggestion_page.dart';
 import '../ui/month_popover.dart';
 import '../ui/motion.dart';
 import '../ui/tokens.dart';
+import '../data/app_database.dart';
 import 'ai_config_page.dart';
 
 /// AI tab: the fourth peer tab of the M2.0 IA (分析  AI  资产  统计).
@@ -43,7 +47,9 @@ class _AiPageState extends ConsumerState<AiPage> {
     final key = '${month.year}-${month.month}-$configured';
     if (_loadedKey == key) return;
     _loadedKey = key;
-    if (configured) unawaited(ref.read(aiMonthlyAnalysisProvider.notifier).load());
+    if (configured) {
+      unawaited(ref.read(aiMonthlyAnalysisProvider.notifier).load());
+    }
   }
 
   Future<void> _regenerate() async {
@@ -103,6 +109,14 @@ class _AiPageState extends ConsumerState<AiPage> {
                           busy: _busy,
                           onRefresh: _regenerate,
                         ),
+                      if (configured) ...[
+                        const SizedBox(height: AppSpacing.analysisSectionGap),
+                        _ConversationSection(
+                          yearMonth:
+                              '${month.year.toString().padLeft(4, '0')}-'
+                              '${month.month.toString().padLeft(2, '0')}',
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -121,7 +135,8 @@ class _AiPageState extends ConsumerState<AiPage> {
                 top: AppSpacing.analysisTopBar,
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
-                    maxHeight: MediaQuery.sizeOf(context).height -
+                    maxHeight:
+                        MediaQuery.sizeOf(context).height -
                         AppSpacing.analysisTopBar -
                         AppSpacing.m,
                   ),
@@ -273,7 +288,7 @@ class _AnalysisCard extends StatelessWidget {
     final clock = time == null
         ? null
         : '${time.hour.toString().padLeft(2, '0')}:'
-            '${time.minute.toString().padLeft(2, '0')}';
+              '${time.minute.toString().padLeft(2, '0')}';
     return Column(
       key: const Key('ai_analysis_card'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -318,41 +333,54 @@ class _AnalysisCard extends StatelessWidget {
           )
         else
           for (var i = 0; i < analysis.suggestions.length; i++)
-            Padding(
+            GestureDetector(
               key: Key('ai_suggestion_$i'),
-              padding: const EdgeInsets.only(top: 14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    analysis.suggestions[i].text,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontFamily: AppFont.sansFamily,
-                      fontSize: 15,
-                      height: 22 / 15,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.ink,
-                    ),
+              behavior: HitTestBehavior.opaque,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => AiSuggestionPage(
+                    suggestion: analysis.suggestions[i],
+                    generatedAt: analysis.generatedAt,
+                    index: i,
+                    total: analysis.suggestions.length,
                   ),
-                  if (analysis.suggestions[i].basis != null) ...[
-                    const SizedBox(height: 3),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.only(top: 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                     Text(
-                      '依据：${analysis.suggestions[i].basis}',
-                      key: Key('ai_basis_$i'),
-                      maxLines: 1,
+                      analysis.suggestions[i].text,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontFamily: AppFont.sansFamily,
-                        fontSize: AppFont.smallLine,
-                        height: 16 / 12,
-                        color: AppColors.inkSecondary,
-                        fontFeatures: AppFont.tabularFigures,
+                        fontSize: 15,
+                        height: 22 / 15,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.ink,
                       ),
                     ),
+                    if (analysis.suggestions[i].basis != null) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        '依据：${analysis.suggestions[i].basis}',
+                        key: Key('ai_basis_$i'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: AppFont.sansFamily,
+                          fontSize: AppFont.smallLine,
+                          height: 16 / 12,
+                          color: AppColors.inkSecondary,
+                          fontFeatures: AppFont.tabularFigures,
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
         if (analysis.notice != null)
@@ -404,6 +432,194 @@ class _AnalysisCard extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+/// Conversations of the selected month, grouped by the day they started.
+class _ConversationSection extends ConsumerWidget {
+  const _ConversationSection({required this.yearMonth});
+
+  final String yearMonth;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final async = ref.watch(aiConversationsProvider(yearMonth));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          '对话记录',
+          style: TextStyle(
+            fontFamily: AppFont.serifFamily,
+            fontSize: AppFont.sectionTitle,
+            height: AppFont.sectionTitleLine / AppFont.sectionTitle,
+            fontWeight: FontWeight.w500,
+            color: AppColors.ink,
+          ),
+        ),
+        const SizedBox(height: 8),
+        const Divider(height: 1, thickness: 1, color: AppColors.hairline),
+        async.when(
+          loading: () => const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: Text('加载中', style: _St.body),
+          ),
+          error: (_, _) => const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: Text('记录没读出来，稍后再看', style: _St.body),
+          ),
+          data: (rows) {
+            if (rows.isEmpty) {
+              return const Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: Text(
+                  '还没有对话。按下面的「唤醒 AI」开始第一次。',
+                  key: Key('ai_records_empty'),
+                  style: _St.body,
+                ),
+              );
+            }
+            final groups = _groupByDay(rows);
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final entry in groups) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 14, bottom: 6),
+                    child: Row(
+                      children: [
+                        Text(entry.label, style: _St.body),
+                        const Spacer(),
+                        Text('${entry.rows.length} 条', style: _St.body),
+                      ],
+                    ),
+                  ),
+                  for (final row in entry.rows)
+                    _ConversationRow(conversation: row),
+                ],
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  static List<({String label, List<AiConversation> rows})> _groupByDay(
+    List<AiConversation> rows,
+  ) {
+    const weekdays = <String>['一', '二', '三', '四', '五', '六', '日'];
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final buckets = <String, List<AiConversation>>{};
+    for (final row in rows) {
+      final at = row.createdAt.toLocal();
+      final day = DateTime(at.year, at.month, at.day);
+      final diff = today.difference(day).inDays;
+      final label = switch (diff) {
+        0 => '今天',
+        1 => '昨天',
+        _ => '${at.month} 月 ${at.day} 日 周${weekdays[at.weekday - 1]}',
+      };
+      buckets.putIfAbsent(label, () => <AiConversation>[]).add(row);
+    }
+    return [
+      for (final entry in buckets.entries)
+        (label: entry.key, rows: entry.value),
+    ];
+  }
+}
+
+/// One conversation row: title, time and turn count, tap to continue,
+/// long-press to delete.
+class _ConversationRow extends ConsumerWidget {
+  const _ConversationRow({required this.conversation});
+
+  final AiConversation conversation;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final at = conversation.createdAt.toLocal();
+    final clock =
+        '${at.hour.toString().padLeft(2, '0')}:'
+        '${at.minute.toString().padLeft(2, '0')}';
+    return GestureDetector(
+      key: Key('ai_conversation_${conversation.id}'),
+      onTap: () => showAiChatSheet(context, conversationId: conversation.id),
+      onLongPress: () => _confirmDelete(context, ref),
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: AppColors.hairline)),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    conversation.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: AppFont.sansFamily,
+                      fontSize: 15,
+                      height: 22 / 15,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    clock,
+                    style: const TextStyle(
+                      fontFamily: AppFont.sansFamily,
+                      fontSize: AppFont.smallLine,
+                      height: 16 / 12,
+                      color: AppColors.inkSecondary,
+                      fontFeatures: AppFont.tabularFigures,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(
+              Icons.chevron_right,
+              size: 18,
+              color: AppColors.inkSecondary,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmDelete(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('删除这段对话？'),
+        content: const Text('对话和里面的消息都会一起删除。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('ai_conversation_delete_confirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await ref
+        .read(aiConversationRepositoryProvider)
+        .softDelete(conversation.id);
+    ref.invalidate(aiConversationsProvider(conversation.yearMonth));
   }
 }
 
@@ -503,9 +719,8 @@ class _UnconfiguredGuide extends StatelessWidget {
   }
 
   void _openConfig(BuildContext context) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const AiConfigPage()),
-    );
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const AiConfigPage()));
   }
 }
 

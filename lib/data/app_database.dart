@@ -229,6 +229,46 @@ class AiAnalyses extends Table {
       ];
 }
 
+/// One AI conversation; the title is the first user line, shortened.
+class AiConversations extends Table {
+  TextColumn get id => text().clientDefault(_newUuid)();
+
+  /// Month the first turn belongs to (`YYYY-MM`); the AI page groups by it.
+  TextColumn get yearMonth => text()();
+
+  TextColumn get title => text()();
+
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// One message inside a conversation, in order of [createdAt].
+class AiMessages extends Table {
+  TextColumn get id => text().clientDefault(_newUuid)();
+
+  TextColumn get conversationId =>
+      text().references(AiConversations, #id)();
+
+  TextColumn get role => textEnum<AiMessageRole>()();
+
+  TextColumn get content => text()();
+
+  DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
+
+  DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
+
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 @DriftDatabase(tables: [
   Transactions,
   Categories,
@@ -236,12 +276,14 @@ class AiAnalyses extends Table {
   AssetPhotos,
   BudgetMonths,
   AiAnalyses,
+  AiConversations,
+  AiMessages,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -275,6 +317,11 @@ class AppDatabase extends _$AppDatabase {
             // V2 -> V3: introduce budget_months. No backfill: months without a
             // budget are a normal state (home shows the onboarding card).
             await m.createTable(budgetMonths);
+          }
+          if (from < 6) {
+            // V5 -> V6 (T-17): conversations and their messages. Additive only.
+            await m.createTable(aiConversations);
+            await m.createTable(aiMessages);
           }
           if (from < 5) {
             // V4 -> V5 (T-16): the AI analysis cache. Additive only.

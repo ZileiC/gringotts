@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -12,8 +14,11 @@ import '../ui/ledger_pill.dart';
 import '../ui/ledger_row.dart';
 import '../ui/money_format.dart';
 import '../ui/month_popover.dart';
+import '../services/ai_analysis.dart';
+import '../services/ai_providers.dart';
 import '../ui/motion.dart';
 import '../ui/tokens.dart';
+import 'ai_suggestion_page.dart';
 import 'ledger_page.dart';
 
 /// Home = analysis page (UI rework P0, the "ledger" layout).
@@ -60,12 +65,34 @@ class _HomePageState extends ConsumerState<HomePage>
   /// the hairline under the bar invisible while the page sits at the top.
   bool _scrolled = false;
 
-  DateTime get _month => ref.watch(selectedMonthProvider);
+  DateTime get _month {
+    final month = ref.watch(selectedMonthProvider);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ensureAi());
+    return month;
+  }
+
+  /// Last (month, configured) pair the analysis was loaded for.
+  String? _aiKey;
 
   @override
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ensureAi());
+  }
+
+  /// The analysis slot reads the same cache as the AI page, so the analysis
+  /// page has to start the first load itself instead of waiting for that tab.
+  void _ensureAi() {
+    if (!mounted) return;
+    final month = ref.read(selectedMonthProvider);
+    final configured = ref.read(aiConfigProvider).value?.configured ?? false;
+    final key = '${month.year}-${month.month}-$configured';
+    if (_aiKey == key) return;
+    _aiKey = key;
+    if (configured) {
+      unawaited(ref.read(aiMonthlyAnalysisProvider.notifier).load());
+    }
   }
 
   void _onScroll() {
@@ -917,9 +944,10 @@ class _LegendItem extends StatelessWidget {
   }
 }
 
-/// AI slot. The analysis pipeline (T-16) lands on main; this page shows the
-/// shape the section will take until that merge supplies the sentences.
-class _AiBlock extends StatelessWidget {
+/// AI slot. Reads the very same monthly analysis the AI page shows (one cache,
+/// two surfaces): the top two conclusions, each opening its own detail page,
+/// plus the count of what did not fit.
+class _AiBlock extends ConsumerWidget {
   const _AiBlock({
     required this.month,
     required this.isCurrentMonth,
@@ -931,7 +959,11 @@ class _AiBlock extends StatelessWidget {
   final VoidCallback? onOpenAi;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final analysis = ref.watch(aiMonthlyAnalysisProvider);
+    final configured = ref.watch(aiConfigProvider).value?.configured ?? false;
+    final shown = analysis.suggestions.take(2).toList();
+    final rest = analysis.suggestions.length - shown.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -939,52 +971,137 @@ class _AiBlock extends StatelessWidget {
           children: [
             const Text('AI 建议', style: _Text.sectionTitle),
             const Spacer(),
-            Text(
-              isCurrentMonth ? '待接入' : '${month.month} 月',
-              style: _Text.smallLine,
-            ),
+            if (analysis.generatedAt != null)
+              Text(
+                '${analysis.generatedAt!.hour.toString().padLeft(2, '0')}:'
+                '${analysis.generatedAt!.minute.toString().padLeft(2, '0')}',
+                key: const Key('home_ai_time'),
+                style: _Text.smallLine,
+              )
+            else
+              Text(
+                isCurrentMonth ? '本月' : '${month.month} 月',
+                style: _Text.smallLine,
+              ),
           ],
         ),
         const SizedBox(height: 4),
         Container(
-          padding: const EdgeInsets.only(top: 14),
+          padding: const EdgeInsets.only(top: 4),
           decoration: const BoxDecoration(
             border: Border(top: BorderSide(color: AppColors.hairline)),
           ),
-          child: Text(
-            isCurrentMonth
-                ? '接上 AI 服务商后，这里会显示本月分析。'
-                : '${month.month} 月没有生成过分析。分析只对当下生成的月份保存。',
-            style: _Text.body,
-          ),
-        ),
-        if (onOpenAi != null) ...[
-          const SizedBox(height: 10),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TouchedScale(
-                onTap: onOpenAi,
-                pressedScale: 0.96,
-                pressDuration: AppMotion.pressFast,
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 4),
+              if (!configured)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
                   child: Text(
-                    '去 AI 页',
-                    key: Key('home_ai_link'),
-                    style: TextStyle(
-                      fontFamily: AppFont.sansFamily,
-                      fontSize: 13,
-                      height: 18 / 13,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.inkSecondary,
+                    '接上 AI 才能给建议',
+                    key: const Key('home_ai_unconfigured'),
+                    style: _Text.body,
+                  ),
+                )
+              else if (!isCurrentMonth)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  child: Text(
+                    '${month.month} 月没有生成过分析。分析只对当下生成的月份保存。',
+                    key: const Key('home_ai_history'),
+                    style: _Text.body,
+                  ),
+                )
+              else if (shown.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  child: Text(
+                    analysis.notice ?? '这个月还没有分析，去 AI 页生成一次。',
+                    key: const Key('home_ai_empty'),
+                    style: _Text.body,
+                  ),
+                )
+              else
+                for (var i = 0; i < shown.length; i++)
+                  GestureDetector(
+                    key: Key('home_ai_suggestion_$i'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => AiSuggestionPage(
+                          suggestion: shown[i],
+                          generatedAt: analysis.generatedAt,
+                          index: i,
+                          total: analysis.suggestions.length,
+                        ),
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            shown[i].text,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontFamily: AppFont.sansFamily,
+                              fontSize: 15,
+                              height: 22 / 15,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                          if (shown[i].basis != null) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              '依据：${shown[i].basis}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: _Text.smallLine,
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                   ),
+              if (onOpenAi != null) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    if (rest > 0)
+                      Text(
+                        '还有 $rest 条',
+                        key: const Key('home_ai_rest'),
+                        style: _Text.smallLine,
+                      ),
+                    const Spacer(),
+                    TouchedScale(
+                      onTap: onOpenAi,
+                      pressedScale: 0.96,
+                      pressDuration: AppMotion.pressFast,
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 4),
+                        child: Text(
+                          '去 AI 页 ›',
+                          key: Key('home_ai_link'),
+                          style: TextStyle(
+                            fontFamily: AppFont.sansFamily,
+                            fontSize: 13,
+                            height: 18 / 13,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.inkSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
+              ],
             ],
           ),
-        ],
+        ),
       ],
     );
   }

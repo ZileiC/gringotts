@@ -434,6 +434,7 @@ void main() {
     }
     expect(withPlayfair.map((p) => p.replaceFirst('lib/', '')).toSet(),
         <String>{
+          'pages/ai_page.dart',
           'pages/assets_page.dart',
           'pages/home_page.dart',
           'pages/quick_entry_page.dart',

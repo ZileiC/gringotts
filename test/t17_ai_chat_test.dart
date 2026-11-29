@@ -11,7 +11,6 @@ import 'package:gringotts/domain/models.dart';
 import 'package:gringotts/pages/ai_page.dart';
 import 'package:gringotts/pages/ai_suggestion_page.dart';
 import 'package:gringotts/services/ai_analysis.dart';
-import 'package:gringotts/services/ai_chat_providers.dart';
 import 'package:gringotts/services/ai_client.dart';
 import 'package:gringotts/services/ai_key_store.dart';
 import 'package:gringotts/services/ai_providers.dart';
@@ -24,10 +23,10 @@ import 'package:gringotts/ui/tokens.dart';
 /// its own page.
 
 class _FakeTransport implements AiTransport {
-  _FakeTransport({this.status = 200, this.reply = '这个月餐饮花得最多，先看这里'});
+  _FakeTransport({this.status = 200});
 
   int status;
-  String reply;
+  String reply = '这个月餐饮花得最多，先看这里';
   final List<String> bodies = <String>[];
 
   @override
@@ -204,7 +203,12 @@ void main() {
         find.byKey(const Key('ai_chat_input')),
         '这个月还剩多少能花',
       );
-      await tester.tap(find.byKey(const Key('ai_chat_send')));
+      // A turn walks through the database and the transport, both real async,
+      // so the tap and the wait belong inside runAsync.
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(const Key('ai_chat_send')));
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      });
       await tester.pumpAndSettle();
 
       final conversations = await db.select(db.aiConversations).get();
@@ -229,7 +233,12 @@ void main() {
       await pumpSheet(tester, db: db, transport: _FakeTransport(status: 401));
 
       await tester.enterText(find.byKey(const Key('ai_chat_input')), '问一句');
-      await tester.tap(find.byKey(const Key('ai_chat_send')));
+      // A turn walks through the database and the transport, both real async,
+      // so the tap and the wait belong inside runAsync.
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(const Key('ai_chat_send')));
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      });
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('ai_chat_error')), findsOneWidget);
@@ -252,7 +261,12 @@ void main() {
       );
 
       await tester.enterText(find.byKey(const Key('ai_chat_input')), '问一句');
-      await tester.tap(find.byKey(const Key('ai_chat_send')));
+      // A turn walks through the database and the transport, both real async,
+      // so the tap and the wait belong inside runAsync.
+      await tester.runAsync(() async {
+        await tester.tap(find.byKey(const Key('ai_chat_send')));
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      });
       await tester.pumpAndSettle();
 
       expect(await db.select(db.aiConversations).get(), isEmpty);

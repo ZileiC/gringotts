@@ -289,15 +289,18 @@ class _AnalysisCard extends StatelessWidget {
         ? null
         : '${time.hour.toString().padLeft(2, '0')}:'
               '${time.minute.toString().padLeft(2, '0')}';
+    final count = analysis.suggestions.length;
     return Column(
       key: const Key('ai_analysis_card'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Editorial header: a serif title, and the state on the right.
         Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Text(
-              '本月分析 · ${(analysis.generatedAt ?? DateTime.now()).month} 月',
-              style: const TextStyle(
+            const Text(
+              '本月分析',
+              style: TextStyle(
                 fontFamily: AppFont.serifFamily,
                 fontSize: AppFont.sectionTitle,
                 height: AppFont.sectionTitleLine / AppFont.sectionTitle,
@@ -306,25 +309,28 @@ class _AnalysisCard extends StatelessWidget {
               ),
             ),
             const Spacer(),
-            if (clock != null)
-              Text(
-                clock,
-                key: const Key('ai_analysis_time'),
-                style: const TextStyle(
-                  fontFamily: AppFont.sansFamily,
-                  fontSize: AppFont.smallLine,
-                  height: 16 / 12,
-                  color: AppColors.inkSecondary,
-                  fontFeatures: AppFont.tabularFigures,
-                ),
+            Text(
+              busy
+                  ? '分析中'
+                  : clock == null
+                  ? '未生成'
+                  : '$clock · $count 条',
+              key: const Key('ai_analysis_time'),
+              style: const TextStyle(
+                fontFamily: AppFont.sansFamily,
+                fontSize: AppFont.smallLine,
+                height: 16 / 12,
+                color: AppColors.inkSecondary,
+                fontFeatures: AppFont.tabularFigures,
               ),
+            ),
           ],
         ),
         const SizedBox(height: 10),
         const Divider(height: 1, thickness: 1, color: AppColors.hairline),
         if (analysis.isEmpty && !busy)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 20),
+            padding: const EdgeInsets.symmetric(vertical: 22),
             child: Text(
               '这个月还没有记录，先记一笔再来问。',
               key: const Key('ai_empty_month'),
@@ -332,54 +338,20 @@ class _AnalysisCard extends StatelessWidget {
             ),
           )
         else
-          for (var i = 0; i < analysis.suggestions.length; i++)
-            GestureDetector(
+          for (var i = 0; i < count; i++)
+            _SuggestionRow(
               key: Key('ai_suggestion_$i'),
-              behavior: HitTestBehavior.opaque,
+              ordinal: i + 1,
+              suggestion: analysis.suggestions[i],
+              basisKey: Key('ai_basis_$i'),
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   builder: (_) => AiSuggestionPage(
                     suggestion: analysis.suggestions[i],
                     generatedAt: analysis.generatedAt,
                     index: i,
-                    total: analysis.suggestions.length,
+                    total: count,
                   ),
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.only(top: 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      analysis.suggestions[i].text,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontFamily: AppFont.sansFamily,
-                        fontSize: 15,
-                        height: 22 / 15,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    if (analysis.suggestions[i].basis != null) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        '依据：${analysis.suggestions[i].basis}',
-                        key: Key('ai_basis_$i'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontFamily: AppFont.sansFamily,
-                          fontSize: AppFont.smallLine,
-                          height: 16 / 12,
-                          color: AppColors.inkSecondary,
-                          fontFeatures: AppFont.tabularFigures,
-                        ),
-                      ),
-                    ],
-                  ],
                 ),
               ),
             ),
@@ -435,6 +407,100 @@ class _AnalysisCard extends StatelessWidget {
   }
 }
 
+/// One conclusion: a quiet gold ordinal, the sentence, its numbers, and a
+/// chevron that says the row opens. The ordinal carries the rhythm that a plain
+/// stack of paragraphs lacks.
+class _SuggestionRow extends StatelessWidget {
+  const _SuggestionRow({
+    super.key,
+    required this.ordinal,
+    required this.suggestion,
+    required this.basisKey,
+    required this.onTap,
+  });
+
+  final int ordinal;
+  final AiSuggestion suggestion;
+  final Key basisKey;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 14),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: AppColors.hairline)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 28,
+              child: Text(
+                ordinal.toString().padLeft(2, '0'),
+                style: const TextStyle(
+                  fontFamily: AppFont.numberFamily,
+                  fontSize: 13,
+                  height: 22 / 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.goldAccent,
+                  fontFeatures: AppFont.tabularFigures,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    suggestion.text,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: AppFont.sansFamily,
+                      fontSize: 15,
+                      height: 22 / 15,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                  if (suggestion.basis != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      suggestion.basis!,
+                      key: basisKey,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontFamily: AppFont.sansFamily,
+                        fontSize: AppFont.smallLine,
+                        height: 16 / 12,
+                        color: AppColors.inkSecondary,
+                        fontFeatures: AppFont.tabularFigures,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Padding(
+              padding: EdgeInsets.only(top: 2),
+              child: Icon(
+                Icons.chevron_right,
+                size: 18,
+                color: AppColors.inkSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Conversations of the selected month, grouped by the day they started.
 class _ConversationSection extends ConsumerWidget {
   const _ConversationSection({required this.yearMonth});
@@ -447,17 +513,33 @@ class _ConversationSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text(
-          '对话记录',
-          style: TextStyle(
-            fontFamily: AppFont.serifFamily,
-            fontSize: AppFont.sectionTitle,
-            height: AppFont.sectionTitleLine / AppFont.sectionTitle,
-            fontWeight: FontWeight.w500,
-            color: AppColors.ink,
-          ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            const Text(
+              '对话记录',
+              style: TextStyle(
+                fontFamily: AppFont.serifFamily,
+                fontSize: AppFont.sectionTitle,
+                height: AppFont.sectionTitleLine / AppFont.sectionTitle,
+                fontWeight: FontWeight.w500,
+                color: AppColors.ink,
+              ),
+            ),
+            const Spacer(),
+            Text(
+              async.maybeWhen(data: (r) => '${r.length} 段', orElse: () => ''),
+              style: const TextStyle(
+                fontFamily: AppFont.sansFamily,
+                fontSize: AppFont.smallLine,
+                height: 16 / 12,
+                color: AppColors.inkSecondary,
+                fontFeatures: AppFont.tabularFigures,
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         const Divider(height: 1, thickness: 1, color: AppColors.hairline),
         async.when(
           loading: () => const Padding(
@@ -485,13 +567,16 @@ class _ConversationSection extends ConsumerWidget {
               children: [
                 for (final entry in groups) ...[
                   Padding(
-                    padding: const EdgeInsets.only(top: 14, bottom: 6),
-                    child: Row(
-                      children: [
-                        Text(entry.label, style: _St.body),
-                        const Spacer(),
-                        Text('${entry.rows.length} 条', style: _St.body),
-                      ],
+                    padding: const EdgeInsets.only(top: 16, bottom: 2),
+                    child: Text(
+                      '${entry.label} · ${entry.rows.length}',
+                      style: const TextStyle(
+                        fontFamily: AppFont.sansFamily,
+                        fontSize: AppFont.smallLine,
+                        height: 16 / 12,
+                        color: AppColors.inkSecondary,
+                        fontFeatures: AppFont.tabularFigures,
+                      ),
                     ),
                   ),
                   for (final row in entry.rows)

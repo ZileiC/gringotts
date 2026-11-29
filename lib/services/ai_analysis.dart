@@ -5,6 +5,7 @@ import '../data/app_database.dart';
 import '../domain/models.dart';
 import 'ai_client.dart';
 import 'ai_context.dart';
+import 'ai_prompts.dart';
 import 'ai_providers.dart';
 import 'budget_engine.dart';
 
@@ -162,7 +163,7 @@ class AiAnalysisController extends Notifier<AiMonthlyAnalysis> {
           messages: <Map<String, String>>[
             <String, String>{
               'role': 'system',
-              'content': AiContext.systemPrompt,
+              'content': AiPrompts.analysisSystem,
             },
             <String, String>{
               'role': 'user',

@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/app.dart';
+import '../data/app_database.dart';
 import '../data/repositories/ai_conversation_repository.dart';
 import '../domain/models.dart';
 import '../services/ai_analysis.dart';
 import '../services/ai_chat_providers.dart';
 import '../services/ai_client.dart';
 import '../services/ai_context.dart';
+import '../services/ai_prompts.dart';
 import '../services/ai_providers.dart';
 import '../services/budget_engine.dart';
 import '../ui/motion.dart';
@@ -100,6 +102,52 @@ class _AiChatSheetState extends ConsumerState<AiChatSheet> {
     }
   }
 
+
+  /// Builds the monthly aggregate for the selected month, the one payload the
+  /// model is allowed to see (DESIGN_AI.md section 9).
+  Future<AiAggregate> _aggregateFor() async {
+    final month = ref.read(selectedMonthProvider);
+    final txRepo = ref.read(transactionRepositoryProvider);
+    final budgetRepo = ref.read(budgetRepositoryProvider);
+    final catRepo = ref.read(categoryRepositoryProvider);
+    final transactions = await _firstOrEmpty(txRepo.watchAll());
+    // A month without a budget row is a normal state, not an error.
+    BudgetMonth? budget;
+    try {
+      budget = await budgetRepo
+          .watchByMonth(BudgetEngine.monthKey(month))
+          .first;
+    } on StateError {
+      budget = null;
+    }
+    final categories = await _firstOrEmpty(catRepo.watchAll());
+    List<Transaction> inMonth(DateTime m) => transactions
+        .where(
+          (t) =>
+              t.deletedAt == null &&
+              t.occurredAt.year == m.year &&
+              t.occurredAt.month == m.month,
+        )
+        .toList();
+    return AiContext.forMonth(
+      month: month,
+      budget: budget,
+      monthTransactions: inMonth(month),
+      lastMonthTransactions: inMonth(DateTime(month.year, month.month - 1, 1)),
+      categories: categories,
+      now: DateTime.now(),
+    );
+  }
+
+  /// A stream that closes early hands back nothing instead of throwing.
+  Future<List<T>> _firstOrEmpty<T>(Stream<List<T>> stream) async {
+    try {
+      return await stream.first;
+    } on StateError {
+      return <T>[];
+    }
+  }
+
   void _scrollToEnd() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scroll.hasClients) return;
@@ -150,15 +198,26 @@ class _AiChatSheetState extends ConsumerState<AiChatSheet> {
             content: text,
           );
 
+      // The model can only answer about money if it is handed the money: every
+      // turn carries the same section 9 aggregate the analysis uses, built from
+      // this month's budget, income, spending and categories.
+      final aggregate = await _aggregateFor();
       final reply = await ref.read(aiClientProvider).complete(
         settings: config.settings,
         apiKey: config.apiKey,
         messages: <Map<String, String>>[
           <String, String>{
             'role': 'system',
-            'content': AiContext.systemPrompt,
+            'content': AiPrompts.chatSystem,
           },
-          for (final m in _messages)
+          <String, String>{
+            'role': 'system',
+            'content': '本月聚合统计：\n${aggregate.json}',
+          },
+          // Only the recent turns travel with the request (section 11.3).
+          for (final m in _messages.length > 6
+              ? _messages.sublist(_messages.length - 6)
+              : _messages)
             <String, String>{
               'role': m.role == AiMessageRole.user ? 'user' : 'assistant',
               'content': m.text,
@@ -203,7 +262,17 @@ class _AiChatSheetState extends ConsumerState<AiChatSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final height = MediaQuery.sizeOf(context).height;
+    // Lift the sheet by the keyboard's height so the input row stays visible
+    // while typing, exactly like the quick-entry page keeps its field above
+    // the system keyboard.
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: _draggable(context),
+    );
+  }
+
+  Widget _draggable(BuildContext context) {
     return DraggableScrollableSheet(
       controller: _drag,
       initialChildSize: 0.55,
@@ -212,13 +281,12 @@ class _AiChatSheetState extends ConsumerState<AiChatSheet> {
       snap: true,
       snapSizes: const <double>[0.55, 0.92],
       builder: (context, scrollController) =>
-          _sheetBody(context, height, scrollController),
+          _sheetBody(context, scrollController),
     );
   }
 
   Widget _sheetBody(
     BuildContext context,
-    double screenHeight,
     ScrollController scrollController,
   ) {
     return Container(

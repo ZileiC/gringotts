@@ -54,13 +54,13 @@ class _FakeTransport implements AiTransport {
 class _ReadyController extends AiAnalysisController {
   @override
   AiMonthlyAnalysis build() => AiMonthlyAnalysis(
-        suggestions: const <AiSuggestion>[
-          AiSuggestion(text: '餐饮占比偏高', basis: '餐饮 ¥1,240.00'),
-          AiSuggestion(text: '日均可用 26 元', basis: '剩余 ¥312.00'),
-          AiSuggestion(text: '周末花得比工作日多', basis: '周末 ¥980.00'),
-        ],
-        generatedAt: DateTime(2026, 11, 20, 22, 41),
-      );
+    suggestions: const <AiSuggestion>[
+      AiSuggestion(text: '餐饮占比偏高', basis: '餐饮 ¥1,240.00'),
+      AiSuggestion(text: '日均可用 26 元', basis: '剩余 ¥312.00'),
+      AiSuggestion(text: '周末花得比工作日多', basis: '周末 ¥980.00'),
+    ],
+    generatedAt: DateTime(2026, 11, 20, 22, 41),
+  );
 
   @override
   Future<void> load({bool force = false}) async {}
@@ -128,10 +128,7 @@ void main() {
       final db = await _db();
       addTearDown(db.close);
       final repo = AiConversationRepository(db);
-      final conversation = await repo.create(
-        yearMonth: '2026-11',
-        title: 't',
-      );
+      final conversation = await repo.create(yearMonth: '2026-11', title: 't');
       await repo.append(
         conversationId: conversation.id,
         role: AiMessageRole.user,
@@ -176,8 +173,7 @@ void main() {
               builder: (context) => Scaffold(
                 body: Center(
                   child: TextButton(
-                    onPressed: () =>
-                        showAiChatSheet(context, seed: seed),
+                    onPressed: () => showAiChatSheet(context, seed: seed),
                     child: const Text('open'),
                   ),
                 ),
@@ -192,8 +188,9 @@ void main() {
       return container;
     }
 
-    testWidgets('a sent turn writes one conversation and two messages',
-        (tester) async {
+    testWidgets('a sent turn writes one conversation and two messages', (
+      tester,
+    ) async {
       final db = await _db();
       addTearDown(db.close);
       final transport = _FakeTransport();
@@ -222,6 +219,31 @@ void main() {
       expect(messages.last.role, AiMessageRole.assistant);
       expect(messages.last.content, contains('餐饮'));
       expect(transport.bodies, hasLength(1));
+
+      // The request shape is the cache contract: exactly one system message,
+      // carrying the prompt first and the month's aggregate behind it, then the
+      // history, then the bare question. Nothing volatile may sit in front of
+      // the history or the prefix cache loses it.
+      final request =
+          jsonDecode(transport.bodies.single) as Map<String, Object?>;
+      final sent = (request['messages']! as List<Object?>)
+          .cast<Map<String, Object?>>();
+      expect(sent.first['role'], 'system');
+      expect(
+        sent.where((m) => m['role'] == 'system'),
+        hasLength(1),
+        reason: 'a second system message is what the model ignored',
+      );
+      final system = sent.first['content']! as String;
+      expect(system, contains('本月聚合统计'));
+      expect(system, contains('"spend"'), reason: 'the data has to be real');
+      final question = sent.last;
+      expect(question['role'], 'user');
+      expect(
+        question['content'],
+        '这个月还剩多少能花',
+        reason: 'a bare question keeps the prefix stable across turns',
+      );
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
@@ -278,16 +300,18 @@ void main() {
   });
 
   group('T-17 AI page', () {
-    testWidgets('a suggestion opens its own page with the basis',
-        (tester) async {
+    testWidgets('a suggestion opens its own page with the basis', (
+      tester,
+    ) async {
       final db = await _db();
       addTearDown(db.close);
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             databaseProvider.overrideWithValue(db),
-            aiKeyStoreProvider
-                .overrideWithValue(InMemoryAiKeyStore(apiKey: 'sk-test')),
+            aiKeyStoreProvider.overrideWithValue(
+              InMemoryAiKeyStore(apiKey: 'sk-test'),
+            ),
             aiClientProvider.overrideWithValue(
               AiClient(transport: _FakeTransport()),
             ),
@@ -313,16 +337,18 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('this month keeps only the analysis and no history note',
-        (tester) async {
+    testWidgets('this month keeps only the analysis and no history note', (
+      tester,
+    ) async {
       final db = await _db();
       addTearDown(db.close);
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             databaseProvider.overrideWithValue(db),
-            aiKeyStoreProvider
-                .overrideWithValue(InMemoryAiKeyStore(apiKey: 'sk-test')),
+            aiKeyStoreProvider.overrideWithValue(
+              InMemoryAiKeyStore(apiKey: 'sk-test'),
+            ),
             aiClientProvider.overrideWithValue(
               AiClient(transport: _FakeTransport()),
             ),

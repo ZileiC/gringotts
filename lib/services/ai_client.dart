@@ -13,6 +13,11 @@ enum AiErrorKind {
   network,
   rateLimited,
   emptyReply,
+
+  /// The server answered but refused the request (400 / 404 / 422). A wrong
+  /// model name or a wrong path looks like this, and calling it "no network"
+  /// sent the owner hunting for a connection problem that did not exist.
+  rejected,
 }
 
 /// Outcome of the one-shot probe.
@@ -74,7 +79,10 @@ class HttpAiTransport implements AiTransport {
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $apiKey');
       request.write(body);
       final response = await request.close().timeout(timeout);
-      final text = await response.transform(utf8.decoder).join().timeout(timeout);
+      final text = await response
+          .transform(utf8.decoder)
+          .join()
+          .timeout(timeout);
       return AiHttpResponse(response.statusCode, text);
     } on TimeoutException {
       throw const AiTransportFailure(AiErrorKind.timeout);
@@ -98,8 +106,9 @@ class AiClient {
   AiClient({this.transport = const HttpAiTransport()});
 
   /// Default one-request deadline (DESIGN_AI.md section 5 item 4).
-  static const Duration defaultTimeout =
-      Duration(seconds: aiDefaultTimeoutSeconds);
+  static const Duration defaultTimeout = Duration(
+    seconds: aiDefaultTimeoutSeconds,
+  );
 
   /// Transport seam: dart:io in production, a fake in tests.
   final AiTransport transport;
@@ -209,7 +218,11 @@ class AiClient {
     if (statusCode >= 200 && statusCode < 300) return null;
     if (statusCode == 401 || statusCode == 403) return AiErrorKind.unauthorized;
     if (statusCode == 429) return AiErrorKind.rateLimited;
-    return AiErrorKind.network;
+    if (statusCode == 400 || statusCode == 404 || statusCode == 422) {
+      return AiErrorKind.rejected;
+    }
+    if (statusCode >= 500) return AiErrorKind.network;
+    return AiErrorKind.rejected;
   }
 
   /// A 2xx answer is only "usable" when it carries non-empty assistant text.

@@ -29,7 +29,8 @@ import 'package:gringotts/ui/tokens.dart';
 class _RecordingTransport implements AiTransport {
   _RecordingTransport({this.status = 200});
 
-  static const String _reply = '餐饮占比偏高，先给这类设个上限\n'
+  static const String _reply =
+      '餐饮占比偏高，先给这类设个上限\n'
       '依据：餐饮 ¥1,240.00 / 总支出 ¥3,145.00\n'
       '本月还剩 12 天，日均可用 ¥26.00\n'
       '依据：剩余 ¥312.00 / 12 天';
@@ -60,18 +61,17 @@ class _RecordingTransport implements AiTransport {
   }
 }
 
-
 /// A controller with a finished analysis, so the widget test can pin rendering
 /// without racing the async pipeline (the pipeline has its own tests above).
 class _ReadyController extends AiAnalysisController {
   @override
   AiMonthlyAnalysis build() => AiMonthlyAnalysis(
-        suggestions: const <AiSuggestion>[
-          AiSuggestion(text: '餐饮占比偏高，先给这类设个上限', basis: '餐饮 ¥1,240.00'),
-          AiSuggestion(text: '本月还剩 12 天，日均可用 ¥26.00', basis: '剩余 ¥312.00'),
-        ],
-        generatedAt: DateTime(2026, 11, 20, 22, 41),
-      );
+    suggestions: const <AiSuggestion>[
+      AiSuggestion(text: '餐饮占比偏高，先给这类设个上限', basis: '餐饮 ¥1,240.00'),
+      AiSuggestion(text: '本月还剩 12 天，日均可用 ¥26.00', basis: '剩余 ¥312.00'),
+    ],
+    generatedAt: DateTime(2026, 11, 20, 22, 41),
+  );
 
   @override
   Future<void> load({bool force = false}) async {}
@@ -112,19 +112,16 @@ void main() {
   final month = DateTime(now.year, now.month, 1);
 
   group('T-16 aggregate', () {
-    test('body carries exactly the section 9 fields and no ledger rows',
-        () async {
+    test('body carries exactly the section 9 fields and no ledger rows', () async {
       final db = await _db();
       addTearDown(db.close);
       await _seed(db, month);
 
-      final transactions =
-          await TransactionRepository(db).watchAll().first;
+      final transactions = await TransactionRepository(db).watchAll().first;
       final budget = await BudgetRepository(db)
           .watchByMonth(BudgetEngine.monthKey(month))
           .first;
-      final categories =
-          await CategoryRepository(db).watchAll().first;
+      final categories = await CategoryRepository(db).watchAll().first;
 
       final aggregate = AiContext.forMonth(
         month: month,
@@ -135,10 +132,15 @@ void main() {
         now: now,
       );
 
-      expect(
-        aggregate.body.keys.toSet(),
-        <String>{'period', 'month', 'budget', 'spend', 'income', 'compare'},
-      );
+      expect(aggregate.body.keys.toSet(), <String>{
+        'period',
+        'month',
+        'budget',
+        'spend',
+        'income',
+        'assets',
+        'compare',
+      });
       final wire = aggregate.json;
       for (final banned in <String>[
         'merchant',
@@ -161,49 +163,90 @@ void main() {
       final income = aggregate.body['income']! as Map<String, Object?>;
       expect(income['oneOffYuan'], 800.0);
       expect(income['oneOffCount'], 1);
+
+      // A question about one day cannot be answered from the monthly total, so
+      // the per-day shape has to be in the payload.
+      final topDays = spend['topDays']! as List<Object?>;
+      expect(topDays, isNotEmpty);
+      final heaviest = topDays.first! as Map<String, Object?>;
+      expect(heaviest['day'], matches(RegExp(r'^\d{2}-\d{2}$')));
+      expect(heaviest['yuan'], greaterThan(0));
+      expect(spend['daysElapsed'], isA<int>());
+      expect(spend['dailyAvgYuan'], isA<double>());
+
+      // No assets seeded here: the balance is zero, not missing.
+      final balance = aggregate.body['assets']! as Map<String, Object?>;
+      expect(balance['netWorthYuan'], 0.0);
+      expect(balance['liveCount'], 0);
     });
 
-    test('the same data yields the same fingerprint; a change moves it',
-        () async {
+    test('the balance follows the assets the user actually owns', () async {
       final db = await _db();
       addTearDown(db.close);
-      await _seed(db, month);
-      final transactions =
-          await TransactionRepository(db).watchAll().first;
-      final budget = await BudgetRepository(db)
-          .watchByMonth(BudgetEngine.monthKey(month))
-          .first;
-      final categories =
-          await CategoryRepository(db).watchAll().first;
-
-      AiAggregate build() => AiContext.forMonth(
-            month: month,
-            budget: budget,
-            monthTransactions: transactions,
-            lastMonthTransactions: const <Transaction>[],
-            categories: categories,
-            now: DateTime(month.year, month.month, 20),
-          );
-
-      expect(build().fingerprint, build().fingerprint);
-
-      await TransactionRepository(db).create(
-        amountCents: 1000,
-        type: TransactionType.expense,
-        occurredAt: DateTime(month.year, month.month, 6, 12),
+      final repo = AssetRepository(db);
+      await repo.create(
+        name: '现金',
+        category: AssetCategory.hardCurrency,
+        valueCents: 500000,
+        purchasedAt: DateTime(month.year, month.month, 1),
       );
-      final after =
-          await TransactionRepository(db).watchAll().first;
-      final changed = AiContext.forMonth(
+      final assets = await repo.watchAll().first;
+
+      final aggregate = AiContext.forMonth(
         month: month,
-        budget: budget,
-        monthTransactions: after,
+        budget: null,
+        monthTransactions: const <Transaction>[],
         lastMonthTransactions: const <Transaction>[],
-        categories: categories,
-        now: DateTime(month.year, month.month, 20),
+        categories: const <Category>[],
+        now: now,
+        assets: assets,
       );
-      expect(changed.fingerprint, isNot(build().fingerprint));
+
+      final balance = aggregate.body['assets']! as Map<String, Object?>;
+      expect(balance['netWorthYuan'], 5000.0);
+      expect(balance['liveCount'], 1);
     });
+
+    test(
+      'the same data yields the same fingerprint; a change moves it',
+      () async {
+        final db = await _db();
+        addTearDown(db.close);
+        await _seed(db, month);
+        final transactions = await TransactionRepository(db).watchAll().first;
+        final budget = await BudgetRepository(db)
+            .watchByMonth(BudgetEngine.monthKey(month))
+            .first;
+        final categories = await CategoryRepository(db).watchAll().first;
+
+        AiAggregate build() => AiContext.forMonth(
+          month: month,
+          budget: budget,
+          monthTransactions: transactions,
+          lastMonthTransactions: const <Transaction>[],
+          categories: categories,
+          now: DateTime(month.year, month.month, 20),
+        );
+
+        expect(build().fingerprint, build().fingerprint);
+
+        await TransactionRepository(db).create(
+          amountCents: 1000,
+          type: TransactionType.expense,
+          occurredAt: DateTime(month.year, month.month, 6, 12),
+        );
+        final after = await TransactionRepository(db).watchAll().first;
+        final changed = AiContext.forMonth(
+          month: month,
+          budget: budget,
+          monthTransactions: after,
+          lastMonthTransactions: const <Transaction>[],
+          categories: categories,
+          now: DateTime(month.year, month.month, 20),
+        );
+        expect(changed.fingerprint, isNot(build().fingerprint));
+      },
+    );
 
     test('reply parsing keeps the 结论 and attaches its 依据', () {
       final parsed = AiAnalysisController.parseReply(
@@ -229,23 +272,19 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           databaseProvider.overrideWithValue(db),
-          aiKeyStoreProvider
-              .overrideWithValue(InMemoryAiKeyStore(apiKey: 'sk-test')),
-          aiClientProvider
-              .overrideWithValue(AiClient(transport: transport)),
+          aiKeyStoreProvider.overrideWithValue(
+            InMemoryAiKeyStore(apiKey: 'sk-test'),
+          ),
+          aiClientProvider.overrideWithValue(AiClient(transport: transport)),
         ],
       );
       addTearDown(container.dispose);
       container.read(selectedMonthProvider.notifier).select(month);
 
-      final controller =
-          container.read(aiMonthlyAnalysisProvider.notifier);
+      final controller = container.read(aiMonthlyAnalysisProvider.notifier);
       await controller.load();
       expect(transport.bodies.length, 1, reason: 'first load requests');
-      expect(
-        container.read(aiMonthlyAnalysisProvider).suggestions.length,
-        2,
-      );
+      expect(container.read(aiMonthlyAnalysisProvider).suggestions.length, 2);
 
       await controller.load();
       expect(
@@ -268,10 +307,10 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           databaseProvider.overrideWithValue(db),
-          aiKeyStoreProvider
-              .overrideWithValue(InMemoryAiKeyStore(apiKey: 'sk-test')),
-          aiClientProvider
-              .overrideWithValue(AiClient(transport: transport)),
+          aiKeyStoreProvider.overrideWithValue(
+            InMemoryAiKeyStore(apiKey: 'sk-test'),
+          ),
+          aiClientProvider.overrideWithValue(AiClient(transport: transport)),
         ],
       );
       addTearDown(container.dispose);
@@ -296,10 +335,10 @@ void main() {
         ProviderScope(
           overrides: [
             databaseProvider.overrideWithValue(db),
-            aiKeyStoreProvider
-                .overrideWithValue(InMemoryAiKeyStore(apiKey: 'sk-test')),
-            aiClientProvider
-                .overrideWithValue(AiClient(transport: transport)),
+            aiKeyStoreProvider.overrideWithValue(
+              InMemoryAiKeyStore(apiKey: 'sk-test'),
+            ),
+            aiClientProvider.overrideWithValue(AiClient(transport: transport)),
             if (ready)
               aiMonthlyAnalysisProvider.overrideWith(_ReadyController.new),
           ],
@@ -326,8 +365,9 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('a past month shows the history note and no regenerate',
-        (tester) async {
+    testWidgets('a past month shows the history note and no regenerate', (
+      tester,
+    ) async {
       final db = await _db();
       addTearDown(db.close);
       final past = DateTime(now.year, now.month - 1, 1);
@@ -336,8 +376,9 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           databaseProvider.overrideWithValue(db),
-          aiKeyStoreProvider
-              .overrideWithValue(InMemoryAiKeyStore(apiKey: 'sk-test')),
+          aiKeyStoreProvider.overrideWithValue(
+            InMemoryAiKeyStore(apiKey: 'sk-test'),
+          ),
           aiClientProvider.overrideWithValue(AiClient(transport: transport)),
         ],
       );
@@ -365,6 +406,5 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
     });
-
   });
 }

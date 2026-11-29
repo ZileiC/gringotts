@@ -57,10 +57,10 @@ class AiAnalysisRequest {
 }
 
 final NotifierProvider<AiAnalysisController, AiMonthlyAnalysis>
-    aiMonthlyAnalysisProvider =
+aiMonthlyAnalysisProvider =
     NotifierProvider<AiAnalysisController, AiMonthlyAnalysis>(
-  AiAnalysisController.new,
-);
+      AiAnalysisController.new,
+    );
 
 class AiAnalysisController extends Notifier<AiMonthlyAnalysis> {
   bool _busy = false;
@@ -95,6 +95,7 @@ class AiAnalysisController extends Notifier<AiMonthlyAnalysis> {
       final budgetRepo = ref.read(budgetRepositoryProvider);
       final transactionRepo = ref.read(transactionRepositoryProvider);
       final categoryRepo = ref.read(categoryRepositoryProvider);
+      final assetRepo = ref.read(assetRepositoryProvider);
       final client = ref.read(aiClientProvider);
 
       final config = await configFuture;
@@ -120,6 +121,7 @@ class AiAnalysisController extends Notifier<AiMonthlyAnalysis> {
       final budget = await budgetRepo.watchByMonth(key).first;
       final transactions = await transactionRepo.watchAll().first;
       final categories = await categoryRepo.watchAll().first;
+      final assets = await assetRepo.watchAll().first;
 
       final aggregate = AiContext.forMonth(
         month: month,
@@ -131,27 +133,32 @@ class AiAnalysisController extends Notifier<AiMonthlyAnalysis> {
         ),
         categories: categories,
         now: now,
+        assets: assets,
       );
 
       final cacheFresh =
           cached != null && cached.fingerprint == aggregate.fingerprint;
       if (cacheFresh && !force) {
-        _emit(AiMonthlyAnalysis(
-          suggestions: parseReply(cached.body),
-          generatedAt: cached.generatedAt,
-          fromCache: true,
-        ));
+        _emit(
+          AiMonthlyAnalysis(
+            suggestions: parseReply(cached.body),
+            generatedAt: cached.generatedAt,
+            fromCache: true,
+          ),
+        );
         return;
       }
 
       if (aggregate.body['spend'] is Map &&
           ((aggregate.body['spend'] as Map)['totalYuan'] as num?) == 0) {
         // Nothing to analyse: no request, no invented advice.
-        _emit(AiMonthlyAnalysis(
-          suggestions: const <AiSuggestion>[],
-          generatedAt: cached?.generatedAt,
-          fromCache: cached != null,
-        ));
+        _emit(
+          AiMonthlyAnalysis(
+            suggestions: const <AiSuggestion>[],
+            generatedAt: cached?.generatedAt,
+            fromCache: cached != null,
+          ),
+        );
         return;
       }
 
@@ -173,13 +180,17 @@ class AiAnalysisController extends Notifier<AiMonthlyAnalysis> {
         );
         final suggestions = parseReply(reply);
         if (suggestions.isEmpty) {
-          _emit(AiMonthlyAnalysis(
-            suggestions: cached == null ? const <AiSuggestion>[] : parseReply(cached.body),
-            generatedAt: cached?.generatedAt,
-            fromCache: cached != null,
-            staleCache: cached != null,
-            notice: '这次的回复不可用，已保留上一次',
-          ));
+          _emit(
+            AiMonthlyAnalysis(
+              suggestions: cached == null
+                  ? const <AiSuggestion>[]
+                  : parseReply(cached.body),
+              generatedAt: cached?.generatedAt,
+              fromCache: cached != null,
+              staleCache: cached != null,
+              notice: '这次的回复不可用，已保留上一次',
+            ),
+          );
           return;
         }
         await repo.upsert(
@@ -190,18 +201,24 @@ class AiAnalysisController extends Notifier<AiMonthlyAnalysis> {
           model: settings.model,
           generatedAt: DateTime.now(),
         );
-        _emit(AiMonthlyAnalysis(
-          suggestions: suggestions,
-          generatedAt: DateTime.now(),
-        ));
+        _emit(
+          AiMonthlyAnalysis(
+            suggestions: suggestions,
+            generatedAt: DateTime.now(),
+          ),
+        );
       } on AiTransportFailure catch (failure) {
-        _emit(AiMonthlyAnalysis(
-          suggestions: cached == null ? const <AiSuggestion>[] : parseReply(cached.body),
-          generatedAt: cached?.generatedAt,
-          fromCache: cached != null,
-          staleCache: cached != null,
-          notice: messageFor(failure.kind),
-        ));
+        _emit(
+          AiMonthlyAnalysis(
+            suggestions: cached == null
+                ? const <AiSuggestion>[]
+                : parseReply(cached.body),
+            generatedAt: cached?.generatedAt,
+            fromCache: cached != null,
+            staleCache: cached != null,
+            notice: messageFor(failure.kind),
+          ),
+        );
       }
     } catch (_) {
       // A disposed provider closes the repository streams it was awaiting; the
@@ -226,13 +243,14 @@ class AiAnalysisController extends Notifier<AiMonthlyAnalysis> {
 
   /// The sentence for each failure kind (DESIGN_AI.md section 10).
   static String messageFor(AiErrorKind kind) => switch (kind) {
-        AiErrorKind.notConfigured => '还没配置 AI',
-        AiErrorKind.unauthorized => '配置里的 key 好像无效，去检查一下',
-        AiErrorKind.timeout => '上游超时，稍后再试',
-        AiErrorKind.network => '连不上网络',
-        AiErrorKind.rateLimited => '上游限流，过几分钟再试',
-        AiErrorKind.emptyReply => '这次的回复不可用，已保留上一次',
-      };
+    AiErrorKind.notConfigured => '还没配置 AI',
+    AiErrorKind.unauthorized => '配置里的 key 好像无效，去检查一下',
+    AiErrorKind.timeout => '上游超时，稍后再试',
+    AiErrorKind.network => '连不上网络',
+    AiErrorKind.rateLimited => '上游限流，过几分钟再试',
+    AiErrorKind.emptyReply => '这次的回复不可用，已保留上一次',
+    AiErrorKind.rejected => '接口拒绝了这次请求，检查模型名和接口地址',
+  };
 
   /// Splits the model reply into 结论 + 依据 pairs.
   ///
@@ -246,9 +264,7 @@ class AiAnalysisController extends Notifier<AiMonthlyAnalysis> {
       if (line.isEmpty) continue;
       if (line.startsWith('依据')) {
         if (suggestions.isEmpty) continue;
-        final basis = line
-            .replaceFirst(RegExp(r'^依据[：:\s]*'), '')
-            .trim();
+        final basis = line.replaceFirst(RegExp(r'^依据[：:\s]*'), '').trim();
         final last = suggestions.removeLast();
         suggestions.add(
           AiSuggestion(

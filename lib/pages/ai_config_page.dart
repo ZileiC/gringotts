@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -179,14 +179,14 @@ class _ConfigBodyState extends ConsumerState<_ConfigBody> {
   }
 
   AiSettings _collect() => widget.initial.settings.copyWith(
-        providerId: _providerId,
-        baseUrl: _baseUrl.text.trim(),
-        model: _model.text.trim(),
-        timeoutSeconds:
-            int.tryParse(_timeout.text.trim()) ?? aiDefaultTimeoutSeconds,
-        temperature:
-            double.tryParse(_temperature.text.trim()) ?? aiDefaultTemperature,
-      );
+    providerId: _providerId,
+    baseUrl: _baseUrl.text.trim(),
+    model: _model.text.trim(),
+    timeoutSeconds:
+        int.tryParse(_timeout.text.trim()) ?? aiDefaultTimeoutSeconds,
+    temperature:
+        double.tryParse(_temperature.text.trim()) ?? aiDefaultTemperature,
+  );
 
   void _persist() =>
       ref.read(aiConfigProvider.notifier).updateSettings(_collect());
@@ -196,9 +196,8 @@ class _ConfigBodyState extends ConsumerState<_ConfigBody> {
     if (!mounted) return;
     final text = data?.text?.trim() ?? '';
     if (text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('剪贴板里没有文字')),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('剪贴板里没有文字')));
       return;
     }
     _key.text = text;
@@ -285,7 +284,10 @@ class _ConfigBodyState extends ConsumerState<_ConfigBody> {
               ),
               const SizedBox(width: AppSpacing.m),
               if (_result != null)
-                _TestFeedback(key: const Key('ai_test_result'), result: _result!),
+                _TestFeedback(
+                  key: const Key('ai_test_result'),
+                  result: _result!,
+                ),
             ],
           ),
           const SizedBox(height: AppSpacing.l),
@@ -344,8 +346,9 @@ class _ConfigBodyState extends ConsumerState<_ConfigBody> {
               child: TextField(
                 key: const Key('ai_temperature_field'),
                 controller: _temperature,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 onChanged: (_) => _persist(),
                 decoration: const InputDecoration(hintText: '0.2'),
               ),
@@ -369,13 +372,13 @@ class _ConfigBodyState extends ConsumerState<_ConfigBody> {
   }
 
   Widget _sectionLabel(String text) => Text(
-        text,
-        style: const TextStyle(
-          fontSize: AppFont.caption,
-          letterSpacing: 0.8,
-          color: AppColors.inkSecondary,
-        ),
-      );
+    text,
+    style: const TextStyle(
+      fontSize: AppFont.caption,
+      letterSpacing: 0.8,
+      color: AppColors.inkSecondary,
+    ),
+  );
 }
 
 class _PresetChip extends StatelessWidget {
@@ -420,7 +423,11 @@ class _PresetChip extends StatelessWidget {
 }
 
 class _OutlinedKeyButton extends StatelessWidget {
-  const _OutlinedKeyButton({super.key, required this.label, required this.onTap});
+  const _OutlinedKeyButton({
+    super.key,
+    required this.label,
+    required this.onTap,
+  });
 
   final String label;
   final VoidCallback? onTap;
@@ -487,8 +494,9 @@ class _TestFeedback extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color =
-        result.ok ? AppColors.semanticIncome : AppColors.semanticExpense;
+    final color = result.ok
+        ? AppColors.semanticIncome
+        : AppColors.semanticExpense;
     final text = result.ok
         ? '可用  ${result.latencyMs ?? 0}ms'
         : _messageFor(result.error);
@@ -499,10 +507,11 @@ class _TestFeedback extends StatelessWidget {
   }
 
   static String _messageFor(AiErrorKind? kind) => switch (kind) {
-        AiErrorKind.unauthorized => 'key 无效，请检查是否复制完整',
-        AiErrorKind.notConfigured => '还没有填 API Key',
-        _ => '连不上，检查网络或接口地址',
-      };
+    AiErrorKind.unauthorized => 'key 无效，请检查是否复制完整',
+    AiErrorKind.notConfigured => '还没有填 API Key',
+    AiErrorKind.rejected => '接口拒绝了这次请求，检查模型名和接口地址',
+    _ => '连不上，检查网络或接口地址',
+  };
 }
 
 class _PrivacyCard extends StatelessWidget {

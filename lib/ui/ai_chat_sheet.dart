@@ -34,10 +34,7 @@ Future<void> showAiChatSheet(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => AiChatSheet(
-      conversationId: conversationId,
-      seed: seed,
-    ),
+    builder: (_) => AiChatSheet(conversationId: conversationId, seed: seed),
   );
 }
 
@@ -86,9 +83,7 @@ class _AiChatSheetState extends ConsumerState<AiChatSheet> {
       final stored = await repo.messages(_conversationId!);
       if (!mounted) return;
       setState(() {
-        _messages.addAll(
-          stored.map((m) => (role: m.role, text: m.content)),
-        );
+        _messages.addAll(stored.map((m) => (role: m.role, text: m.content)));
         _loaded = true;
       });
       _scrollToEnd();
@@ -102,7 +97,6 @@ class _AiChatSheetState extends ConsumerState<AiChatSheet> {
     }
   }
 
-
   /// Builds the monthly aggregate for the selected month, the one payload the
   /// model is allowed to see (DESIGN_AI.md section 9).
   Future<AiAggregate> _aggregateFor() async {
@@ -110,6 +104,7 @@ class _AiChatSheetState extends ConsumerState<AiChatSheet> {
     final txRepo = ref.read(transactionRepositoryProvider);
     final budgetRepo = ref.read(budgetRepositoryProvider);
     final catRepo = ref.read(categoryRepositoryProvider);
+    final assetRepo = ref.read(assetRepositoryProvider);
     final transactions = await _firstOrEmpty(txRepo.watchAll());
     // A month without a budget row is a normal state, not an error.
     BudgetMonth? budget;
@@ -121,6 +116,9 @@ class _AiChatSheetState extends ConsumerState<AiChatSheet> {
       budget = null;
     }
     final categories = await _firstOrEmpty(catRepo.watchAll());
+    // The balance question ("我还有多少钱") needs what the user owns, which no
+    // transaction can supply.
+    final assets = await _firstOrEmpty(assetRepo.watchAll());
     List<Transaction> inMonth(DateTime m) => transactions
         .where(
           (t) =>
@@ -136,7 +134,20 @@ class _AiChatSheetState extends ConsumerState<AiChatSheet> {
       lastMonthTransactions: inMonth(DateTime(month.year, month.month - 1, 1)),
       categories: categories,
       now: DateTime.now(),
+      assets: assets,
     );
+  }
+
+  /// The turns that travel with a request: the last few, never the line the
+  /// user just sent, because that one is re-sent as the bare question.
+  List<({AiMessageRole role, String text})> _trimmedHistory() {
+    if (_messages.length <= 1) {
+      return const <({AiMessageRole role, String text})>[];
+    }
+    final previous = _messages.sublist(0, _messages.length - 1);
+    return previous.length > 6
+        ? previous.sublist(previous.length - 6)
+        : previous;
   }
 
   /// A stream that closes early hands back nothing instead of throwing.
@@ -184,46 +195,51 @@ class _AiChatSheetState extends ConsumerState<AiChatSheet> {
       var conversationId = _conversationId;
       if (conversationId == null) {
         final month = ref.read(selectedMonthProvider);
-        final created =
-            await ref.read(aiConversationRepositoryProvider).create(
-                  yearMonth: BudgetEngine.monthKey(month),
-                  title: AiConversationRepository.titleFor(text),
-                );
+        final created = await ref
+            .read(aiConversationRepositoryProvider)
+            .create(
+              yearMonth: BudgetEngine.monthKey(month),
+              title: AiConversationRepository.titleFor(text),
+            );
         conversationId = created.id;
         _conversationId = created.id;
       }
-      await ref.read(aiConversationRepositoryProvider).append(
+      await ref
+          .read(aiConversationRepositoryProvider)
+          .append(
             conversationId: conversationId,
             role: AiMessageRole.user,
             content: text,
           );
 
-      // The model can only answer about money if it is handed the money: every
-      // turn carries the same section 9 aggregate the analysis uses, built from
-      // this month's budget, income, spending and categories.
+      // The model can only answer about money if it is handed the money, and
+      // where the payload sits decides what the provider can cache. The
+      // aggregate therefore rides at the END of the one system message: the
+      // prompt tokens in front of it still match, and the whole conversation
+      // behind it matches too, so a turn only misses on the data that actually
+      // changed. Pinning it to the user's own turn would break the prefix at
+      // the first message and throw the history out of the cache with it.
       final aggregate = await _aggregateFor();
-      final reply = await ref.read(aiClientProvider).complete(
-        settings: config.settings,
-        apiKey: config.apiKey,
-        messages: <Map<String, String>>[
-          <String, String>{
-            'role': 'system',
-            'content': AiPrompts.chatSystem,
-          },
-          <String, String>{
-            'role': 'system',
-            'content': '本月聚合统计：\n${aggregate.json}',
-          },
-          // Only the recent turns travel with the request (section 11.3).
-          for (final m in _messages.length > 6
-              ? _messages.sublist(_messages.length - 6)
-              : _messages)
-            <String, String>{
-              'role': m.role == AiMessageRole.user ? 'user' : 'assistant',
-              'content': m.text,
-            },
-        ],
-      );
+      final history = _trimmedHistory();
+      final reply = await ref
+          .read(aiClientProvider)
+          .complete(
+            settings: config.settings,
+            apiKey: config.apiKey,
+            messages: <Map<String, String>>[
+              <String, String>{
+                'role': 'system',
+                'content':
+                    '${AiPrompts.chatSystem}\n\n本月聚合统计：\n${aggregate.json}',
+              },
+              for (final m in history)
+                <String, String>{
+                  'role': m.role == AiMessageRole.user ? 'user' : 'assistant',
+                  'content': m.text,
+                },
+              <String, String>{'role': 'user', 'content': text},
+            ],
+          );
 
       if (!mounted) return;
       setState(() {
@@ -231,7 +247,9 @@ class _AiChatSheetState extends ConsumerState<AiChatSheet> {
         _busy = false;
       });
       _scrollToEnd();
-      await ref.read(aiConversationRepositoryProvider).append(
+      await ref
+          .read(aiConversationRepositoryProvider)
+          .append(
             conversationId: conversationId,
             role: AiMessageRole.assistant,
             content: reply,
@@ -242,7 +260,9 @@ class _AiChatSheetState extends ConsumerState<AiChatSheet> {
       // record of something the model never said.
       final kind = failure.kind;
       if (kind == AiErrorKind.emptyReply) {
-        await ref.read(aiConversationRepositoryProvider).append(
+        await ref
+            .read(aiConversationRepositoryProvider)
+            .append(
               conversationId: _conversationId!,
               role: AiMessageRole.assistant,
               content: '（这次的回复不可用）',
@@ -285,18 +305,13 @@ class _AiChatSheetState extends ConsumerState<AiChatSheet> {
     );
   }
 
-  Widget _sheetBody(
-    BuildContext context,
-    ScrollController scrollController,
-  ) {
+  Widget _sheetBody(BuildContext context, ScrollController scrollController) {
     return Container(
       key: const Key('ai_chat_sheet'),
       decoration: const BoxDecoration(
         color: AppColors.overlay,
         borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
-        border: Border(
-          top: BorderSide(color: AppColors.edgeLight),
-        ),
+        border: Border(top: BorderSide(color: AppColors.edgeLight)),
       ),
       child: Column(
         children: [

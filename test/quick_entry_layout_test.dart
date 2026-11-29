@@ -182,13 +182,14 @@ Future<void> tapKey(WidgetTester tester, String value) async {
   await tester.pumpAndSettle();
 }
 
-BoxDecoration cellDecoration(WidgetTester tester, String id) =>
-    tester
-        .widget<AnimatedContainer>(find.byKey(Key('category_cell_$id')))
-        .decoration as BoxDecoration;
-
-Color? cellBorder(WidgetTester tester, String id) =>
-    (cellDecoration(tester, id).border as Border?)?.top.color;
+/// The selected chip is a gold label plus a gold underline, no box at all.
+Color? cellColor(WidgetTester tester, String id) => tester
+    .widget<Text>(find.descendant(
+      of: find.byKey(Key('category_cell_$id')),
+      matching: find.byType(Text),
+    ))
+    .style
+    ?.color;
 
 TextStyle keyStyle(WidgetTester tester, String value) => tester
     .widget<Text>(find.descendant(
@@ -209,6 +210,18 @@ String money(int cents) {
   if (abs % 100 == 0) return (abs ~/ 100).toString();
   if (abs % 10 == 0) return (abs / 100).toStringAsFixed(1);
   return (abs / 100).toStringAsFixed(2);
+}
+
+
+/// The amount digits (the keypad also shows a bare `0`, so match by style).
+String amountText(WidgetTester tester) {
+  // The keypad digits are Playfair too; the amount is the biggest run, so pick
+  // every Playfair text whose size is the amount size and join them.
+  final size = AppFont.amountEntry;
+  final texts = tester.widgetList<Text>(find.byType(Text)).where(
+    (t) => t.style?.fontFamily == 'PlayfairDisplay' && t.style?.fontSize == size,
+  );
+  return texts.map((t) => t.data ?? '').join();
 }
 
 void main() {
@@ -237,14 +250,14 @@ void main() {
     await tester.pumpWidget(harness(now: midday));
     await tester.pumpAndSettle();
 
-    expect(find.text('¥ 0'), findsOneWidget);
+    expect(amountText(tester), '0');
     expect(find.byKey(const Key('entry_clear')), findsNothing,
         reason: 'clear hides while the amount is zero');
 
     await tapKey(tester, '1');
     await tapKey(tester, '.');
     await tapKey(tester, '5');
-    expect(find.text('¥ 1.5'), findsOneWidget);
+    expect(amountText(tester), '1.5');
 
     expect(find.byKey(const Key('entry_clear')), findsOneWidget);
     // Keying scrolled the amount row out of the viewport: bring it back before
@@ -253,7 +266,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('entry_clear')));
     await tester.pumpAndSettle();
-    expect(find.text('¥ 0'), findsOneWidget);
+    expect(amountText(tester), '0');
     expect(find.byKey(const Key('entry_clear')), findsNothing);
   });
 
@@ -262,17 +275,15 @@ void main() {
     await tester.pumpAndSettle();
 
     // No clock rule and no history: nothing is pre-selected.
-    expect(cellBorder(tester, categoryIdDining), AppColors.hairline);
+    expect(cellColor(tester, categoryIdDining), AppColors.inkSecondary);
 
     await tester.enterText(find.byKey(const Key('entry_name')), '瑞幸');
     await tester.pumpAndSettle();
 
-    expect(cellBorder(tester, categoryIdDining), AppColors.goldAccent);
-    expect(cellDecoration(tester, categoryIdDining).color,
-        AppColors.goldContainer);
+    expect(cellColor(tester, categoryIdDining), AppColors.goldAccent);
   });
 
-  testWidgets('3x3 grid: nine cells, fixed order, no horizontal scrolling',
+  testWidgets('category rail: nine chips, fixed order, scrolls horizontally',
       (tester) async {
     await tester.pumpWidget(harness(now: midday));
     await tester.pumpAndSettle();
@@ -295,16 +306,15 @@ void main() {
         .toList();
     expect(names, ['餐饮', '交通', '购物', '居住', '娱乐', '学习', '医疗', '人情', '其他']);
 
-    // The category grid owns no Scrollable at all, so it can never scroll
-    // horizontally (the only horizontal scroller on the page is the
-    // single-line project-name TextField).
+    // The rail is the page's one horizontal scroller: nine chips keep their
+    // order and overflow sideways instead of eating a third of the height.
     expect(
       find.descendant(
         of: find.byKey(const Key('category_grid')),
         matching: find.byType(Scrollable),
       ),
-      findsNothing,
-      reason: 'the category grid must never scroll horizontally',
+      findsOneWidget,
+      reason: 'the category rail scrolls horizontally by design',
     );
   });
 
@@ -313,8 +323,8 @@ void main() {
     // 1. clock rule (lunch) with no history.
     await tester.pumpWidget(harness(now: midday));
     await tester.pumpAndSettle();
-    expect(cellBorder(tester, categoryIdDining), AppColors.goldAccent);
-    expect(cellBorder(tester, categoryIdShopping), AppColors.hairline);
+    expect(cellColor(tester, categoryIdDining), AppColors.goldAccent);
+    expect(cellColor(tester, categoryIdShopping), AppColors.inkSecondary);
 
     // 2. no clock rule -> recent frequency picks 购物.
     await tester.pumpWidget(harness(
@@ -326,13 +336,13 @@ void main() {
       ],
     ));
     await tester.pumpAndSettle();
-    expect(cellBorder(tester, categoryIdShopping), AppColors.goldAccent);
+    expect(cellColor(tester, categoryIdShopping), AppColors.goldAccent);
 
     // 3. no clock rule and no history -> nothing selected.
     await tester.pumpWidget(harness(now: noRule));
     await tester.pumpAndSettle();
     for (final id in <String>[categoryIdDining, categoryIdShopping]) {
-      expect(cellBorder(tester, id), AppColors.hairline);
+      expect(cellColor(tester, id), AppColors.inkSecondary);
     }
   });
 
@@ -348,18 +358,23 @@ void main() {
 
     await tester.tap(find.text('是'));
     await tester.pumpAndSettle();
-    expect(cellBorder(tester, categoryIdDining), AppColors.goldAccent);
+    expect(cellColor(tester, categoryIdDining), AppColors.goldAccent);
   });
 
   testWidgets('tapping a cell overrides the smart default', (tester) async {
     await tester.pumpWidget(harness(now: midday));
     await tester.pumpAndSettle();
-    expect(cellBorder(tester, categoryIdDining), AppColors.goldAccent);
+    expect(cellColor(tester, categoryIdDining), AppColors.goldAccent);
 
+    // The rail scrolls sideways, so a later chip has to be brought into view.
+    await tester.ensureVisible(
+      find.byKey(Key('category_cell_$categoryIdGift')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(Key('category_cell_$categoryIdGift')));
     await tester.pumpAndSettle();
-    expect(cellBorder(tester, categoryIdGift), AppColors.goldAccent);
-    expect(cellBorder(tester, categoryIdDining), AppColors.hairline);
+    expect(cellColor(tester, categoryIdGift), AppColors.goldAccent);
+    expect(cellColor(tester, categoryIdDining), AppColors.inkSecondary);
   });
 
   testWidgets('budget link row: exists, reads 记这笔后, tracks the amount',
@@ -448,7 +463,14 @@ void main() {
     await tester.pumpWidget(harness(now: midday));
     await tester.pumpAndSettle();
 
-    final amount = tester.widget<Text>(find.text('¥ 0')).style!;
+    final amount = tester
+        .widgetList<Text>(find.byType(Text))
+        .firstWhere(
+          (t) =>
+              t.style?.fontFamily == 'PlayfairDisplay' &&
+              t.style?.fontSize == AppFont.amountEntry,
+        )
+        .style!;
     expect(amount.fontFamily, 'PlayfairDisplay');
     expect(amount.fontSize, AppFont.amountEntry);
     expect(amount.fontWeight, FontWeight.w600);
@@ -463,7 +485,7 @@ void main() {
     expect(dot.fontSize, AppFont.keySymbol);
   });
 
-  testWidgets('confirm key: gold outline + faint gold fill, no gradient',
+  testWidgets('confirm key: the page\'s one solid gold action, no gradient',
       (tester) async {
     await tester.pumpWidget(harness(now: midday));
     await tester.pumpAndSettle();
@@ -474,9 +496,10 @@ void main() {
           matching: find.byType(DecoratedBox),
         ))
         .decoration as BoxDecoration;
-    expect(deco.gradient, isNull, reason: 'the gold gradient fill is removed');
-    expect(deco.color, AppColors.goldContainer);
-    expect((deco.border as Border).top.color, AppColors.goldDeep);
+    expect(deco.gradient, isNull, reason: 'no gradient fill');
+    // Solid gold is the primary action; the disabled state falls back to the
+    // quiet gold container so an empty amount never looks pressable.
+    expect(deco.color, anyOf(AppColors.goldAccent, AppColors.goldContainer));
     expect(
       tester.getSize(find.byKey(const Key('confirm_cta'))).height,
       AppSpacing.entryConfirmHeight,

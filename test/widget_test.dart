@@ -128,6 +128,18 @@ Widget _speedEntryHarness() => ProviderScope(
       ),
     );
 
+
+/// The amount digits (the keypad also shows a bare `0`, so match by style).
+String amountText(WidgetTester tester) {
+  // The keypad digits are Playfair too; the amount is the biggest run, so pick
+  // every Playfair text whose size is the amount size and join them.
+  final size = AppFont.amountEntry;
+  final texts = tester.widgetList<Text>(find.byType(Text)).where(
+    (t) => t.style?.fontFamily == 'PlayfairDisplay' && t.style?.fontSize == size,
+  );
+  return texts.map((t) => t.data ?? '').join();
+}
+
 void main() {
   testWidgets('quick entry page renders amount display and keypad',
       (WidgetTester tester) async {
@@ -135,7 +147,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Amount display with zero placeholder.
-    expect(find.text('¥ 0'), findsOneWidget);
+    expect(amountText(tester), '0');
     // Confirm button (the title text is also "记一笔", so target the key).
     expect(find.byKey(const Key('confirm_cta')), findsOneWidget);
     // Numeric keypad keys exist.
@@ -158,6 +170,6 @@ void main() {
     await tester.tap(find.byKey(const Key('key_5')));
     await tester.pumpAndSettle();
 
-    expect(find.text('¥ 15'), findsOneWidget);
+    expect(amountText(tester), '15');
   });
 }

@@ -10,7 +10,6 @@ import '../domain/seed_ids.dart';
 import '../services/budget_engine.dart';
 import '../services/smart_parser.dart';
 import '../services/smart_prefill.dart';
-import '../ui/category_icons.dart';
 import '../ui/motion.dart';
 import '../ui/tokens.dart';
 
@@ -237,54 +236,82 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
           }),
         ),
         Expanded(
-          child: SingleChildScrollView(
-            physics: const InertialScrollPhysics(),
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.entryPagePadH,
-              vertical: AppSpacing.entryPagePadV,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _NameField(
-                  controller: _nameController,
-                  onChanged: (value) => setState(() => _name = value),
-                ),
-                const SizedBox(height: AppSpacing.s),
-                _AmountRow(
-                  input: _input,
-                  isIncome: _isIncome,
-                  showClear: _showClear,
-                  onClear: _clearAmount,
-                ),
-                const SizedBox(height: AppSpacing.s),
-                if (budget != null)
-                  _BudgetLinkRow(
-                    budget: budget,
-                    transactions: transactions,
-                    amountCents: amount ?? 0,
-                    now: now,
-                    isIncome: _isIncome,
-                  ),
-                if (budget != null) const SizedBox(height: AppSpacing.s),
-                _CategoryGrid(
-                  categories: categories,
-                  selectedId: effectiveId,
-                  onSelected: (id) => setState(() => _manualCategoryId = id),
-                ),
-                if (_lunchHintVisible)
-                  Padding(
-                    padding: const EdgeInsets.only(top: AppSpacing.s),
-                    child: _LunchHint(
-                      onConfirm: () =>
-                          setState(() => _manualCategoryId = categoryIdDining),
+          child: Column(
+            children: [
+              // Upper half scrolls: name, amount, allowance, categories. Only
+              // this part grows when the keyboard pops or the phone is short.
+              Flexible(
+                fit: FlexFit.loose,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: SingleChildScrollView(
+                    physics: const InertialScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(
+                      AppSpacing.entryPagePadH,
+                      AppSpacing.entryPagePadV,
+                      AppSpacing.entryPagePadH,
+                      AppSpacing.s,
+                    ),
+                    child: _Entrance(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _NameField(
+                            controller: _nameController,
+                            onChanged: (value) => setState(() => _name = value),
+                          ),
+                          const SizedBox(height: AppSpacing.s),
+                          _AmountRow(
+                            input: _input,
+                            isIncome: _isIncome,
+                            // A spend bigger than what is left today turns red.
+                            overLimit:
+                                budget != null &&
+                                !_isIncome &&
+                                (amount ?? 0) >
+                                    _todayRemaining(transactions, budget, now),
+                            showClear: _showClear,
+                            onClear: _clearAmount,
+                          ),
+                          const SizedBox(height: AppSpacing.s),
+                          if (budget != null)
+                            _BudgetLinkRow(
+                              budget: budget,
+                              transactions: transactions,
+                              amountCents: amount ?? 0,
+                              now: now,
+                              isIncome: _isIncome,
+                            ),
+                          if (budget != null)
+                            const SizedBox(height: AppSpacing.s),
+                          _CategoryGrid(
+                            categories: categories,
+                            selectedId: effectiveId,
+                            onSelected: (id) =>
+                                setState(() => _manualCategoryId = id),
+                          ),
+                          if (_lunchHintVisible)
+                            Padding(
+                              padding: const EdgeInsets.only(top: AppSpacing.s),
+                              child: _LunchHint(
+                                onConfirm: () => setState(
+                                  () => _manualCategoryId = categoryIdDining,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
-                const SizedBox(height: AppSpacing.keypadVertMargin),
-                _Keypad(onKey: _onKey),
-                const SizedBox(height: AppSpacing.keypadVertMargin),
-              ],
-            ),
+                ),
+              ),
+              // The keypad follows the content, and the leftover height sits
+              // under it as comfortable thumb room, not as a dead band between
+              // the chips and the keys.
+              _Keypad(onKey: _onKey),
+              const Spacer(),
+              const SizedBox(height: AppSpacing.keypadVertMargin),
+            ],
           ),
         ),
         _ConfirmBar(
@@ -293,6 +320,20 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
         ),
       ],
     );
+  }
+
+  /// Today's remaining allowance for the red-number check; 0 when unknown.
+  int _todayRemaining(
+    List<Transaction> transactions,
+    BudgetMonth budget,
+    DateTime now,
+  ) {
+    final snapshot = BudgetEngine.compute(
+      budget: budget,
+      transactions: transactions,
+      now: now,
+    );
+    return snapshot.todayRemainingCents ?? 0;
   }
 
   void _handleKeyEvent(KeyEvent event) {
@@ -482,33 +523,30 @@ class _NameField extends StatelessWidget {
   }
 }
 
-/// Amount display (Playfair 600 / 42) + the "clear" text action.
+/// The one number the page exists for: `¥` small, digits in Playfair, and the
+/// value rolls when a key lands instead of snapping. Over-limit spends turn red.
 class _AmountRow extends StatelessWidget {
   const _AmountRow({
     required this.input,
     required this.isIncome,
+    required this.overLimit,
     required this.showClear,
     required this.onClear,
   });
 
   final String input;
   final bool isIncome;
+  final bool overLimit;
   final bool showClear;
   final VoidCallback onClear;
 
+  String get _display => input.isEmpty ? '0' : input;
+
   @override
   Widget build(BuildContext context) {
-    final text = Text(
-      '¥ ${input.isEmpty ? '0' : input}',
-      maxLines: 1,
-      style: const TextStyle(
-        fontFamily: 'PlayfairDisplay',
-        fontWeight: FontWeight.w600,
-        fontSize: AppFont.amountEntry,
-        color: AppColors.ink,
-        fontFeatures: AppFont.tabularFigures,
-      ),
-    );
+    final color = overLimit && !isIncome
+        ? AppColors.semanticExpense
+        : AppColors.ink;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -521,41 +559,78 @@ class _AmountRow extends StatelessWidget {
             color: AppColors.inkSecondary,
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 2),
         Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
           children: [
+            Text(
+              '\u00a5',
+              style: TextStyle(
+                fontFamily: 'PlayfairDisplay',
+                fontWeight: FontWeight.w600,
+                fontSize: AppFont.amountEntry * 0.62,
+                color: color,
+              ),
+            ),
+            const SizedBox(width: 6),
             Expanded(
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
-                child: ShaderMask(
-                  shaderCallback: (bounds) =>
-                      AppGradient.goldText.createShader(bounds),
-                  child: text,
-                ),
-              ),
-            ),
-            if (showClear)
-              TextButton(
-                key: const Key('entry_clear'),
-                onPressed: onClear,
-                style: TextButton.styleFrom(
-                  minimumSize: Size.zero,
-                  padding: const EdgeInsets.fromLTRB(10, 6, 0, 6),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  foregroundColor: AppColors.inkSecondary,
-                ),
-                child: const Text(
-                  '清空',
-                  style: TextStyle(
-                    fontFamily: AppFont.sansFamily,
-                    fontSize: AppFont.smallLine,
+                child: AnimatedSwitcher(
+                  duration: AppMotion.pressFast,
+                  switchInCurve: Curves.easeOutCubic,
+                  transitionBuilder: (child, animation) => FadeTransition(
+                    opacity: animation,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0, 0.12),
+                        end: Offset.zero,
+                      ).animate(animation),
+                      child: child,
+                    ),
+                  ),
+                  child: Text(
+                    _display,
+                    key: ValueKey<String>(_display),
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontFamily: 'PlayfairDisplay',
+                      fontWeight: FontWeight.w600,
+                      fontSize: AppFont.amountEntry,
+                      height: 1.1,
+                      color: color,
+                      fontFeatures: AppFont.tabularFigures,
+                    ),
                   ),
                 ),
               ),
+            ),
           ],
         ),
+        const SizedBox(height: 2),
+        if (showClear)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              key: const Key('entry_clear'),
+              onPressed: onClear,
+              style: TextButton.styleFrom(
+                minimumSize: Size.zero,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                foregroundColor: AppColors.inkSecondary,
+              ),
+              child: const Text(
+                '清空',
+                style: TextStyle(
+                  fontFamily: AppFont.sansFamily,
+                  fontSize: AppFont.smallLine,
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -595,45 +670,106 @@ class _BudgetLinkRow extends StatelessWidget {
       isIncome: isIncome,
     );
     if (after == null) return const SizedBox.shrink();
+    // The bar shows how much of today's allowance this one entry eats.
+    final remainingBefore = snapshot.todayRemainingCents ?? 0;
+    final spentShare = remainingBefore <= 0
+        ? 1.0
+        : (amountCents / remainingBefore).clamp(0.0, 1.0);
+    final negative = after < 0;
     return Container(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.linkRowPadding),
       decoration: const BoxDecoration(
-        border: Border(
-          top: BorderSide(color: AppColors.hairline),
-          bottom: BorderSide(color: AppColors.hairline),
-        ),
+        border: Border(top: BorderSide(color: AppColors.hairline)),
       ),
-      child: Text.rich(
-        TextSpan(
-          style: const TextStyle(
-            fontSize: AppFont.caption + 1,
-            color: AppColors.inkSecondary,
-          ),
-          children: [
-            TextSpan(text: after < 0 ? '记这笔后，今天已超 ' : '记这笔后，今天还能花 '),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text.rich(
             TextSpan(
-              text: '\u00a5${_money(after < 0 ? -after : after)}',
-              style: TextStyle(
-                color: after < 0
-                    ? AppColors.semanticExpense
-                    : AppColors.goldAccent,
-                fontWeight: FontWeight.w600,
-                fontFeatures: AppFont.tabularFigures,
+              style: const TextStyle(
+                fontFamily: AppFont.sansFamily,
+                fontSize: AppFont.smallLine,
+                height: 16 / 12,
+                color: AppColors.inkSecondary,
+              ),
+              children: [
+                TextSpan(text: negative ? '记这笔后，今天已超 ' : '记这笔后，今天还能花 '),
+                TextSpan(
+                  text: '\u00a5${_money(negative ? -after : after)}',
+                  style: TextStyle(
+                    color: negative
+                        ? AppColors.semanticExpense
+                        : AppColors.goldAccent,
+                    fontWeight: FontWeight.w500,
+                    fontFeatures: AppFont.tabularFigures,
+                  ),
+                ),
+              ],
+            ),
+            // T-16 P1: pinned to one line. This row sits between the amount and
+            // the keypad; when its copy wrapped it grew and pushed the keypad's
+            // bottom row out of the hit-test area.
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(1),
+            child: SizedBox(
+              height: 2,
+              child: Stack(
+                children: [
+                  Container(color: AppColors.hairline),
+                  AnimatedFractionallySizedBox(
+                    duration: AppMotion.pressFast,
+                    curve: Curves.easeOut,
+                    widthFactor: spentShare,
+                    alignment: Alignment.centerLeft,
+                    child: Container(
+                      color: negative
+                          ? AppColors.semanticExpense
+                          : AppColors.goldAccent,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
-        ),
-        // T-16 P1: pinned to one line. This row sits between the amount and the
-        // keypad; when its copy wrapped it grew and pushed the keypad's bottom
-        // row out of the hit-test area (the decimal key tap missed there).
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+          ),
+        ],
       ),
     );
   }
 }
 
-/// Fixed 3x3 category grid: all nine seeds visible, never horizontally scrolls.
+/// One entrance for the whole page: fade and a 8dp rise over 240ms. The amount
+/// is the first thing that lands, so the eye knows where the number is.
+class _Entrance extends StatelessWidget {
+  const _Entrance({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(begin: 0, end: 1),
+      duration: AppMotion.entryReveal,
+      curve: Curves.easeOutCubic,
+      child: child,
+      builder: (context, t, built) => Opacity(
+        opacity: t,
+        child: Transform.translate(
+          offset: Offset(0, 8 * (1 - t)),
+          child: built,
+        ),
+      ),
+    );
+  }
+}
+
+/// One horizontal rail of categories. No boxes: the selected chip is a gold
+/// label with a gold underline, everything else is quiet text. Nine categories
+/// must not eat half the screen on a page whose job is typing a number.
 class _CategoryGrid extends StatelessWidget {
   const _CategoryGrid({
     required this.categories,
@@ -647,35 +783,33 @@ class _CategoryGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    return SizedBox(
       key: const Key('category_grid'),
-      children: [
-        for (var row = 0; row < 3; row++) ...[
-          if (row > 0) const SizedBox(height: AppSpacing.categoryGap),
-          Row(
-            children: [
-              for (var col = 0; col < 3; col++) ...[
-                if (col > 0) const SizedBox(width: AppSpacing.categoryGap),
-                Expanded(
-                  child: _CategoryCell(
-                    seed: _seedCategories[row * 3 + col],
-                    categories: categories,
-                    selected: selectedId == _seedCategories[row * 3 + col].id,
-                    onTap: () => onSelected(_seedCategories[row * 3 + col].id),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ],
+      height: 52,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.entryPagePadH,
+        ),
+        itemCount: _seedCategories.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 4),
+        itemBuilder: (context, index) {
+          final seed = _seedCategories[index];
+          return _CategoryChip(
+            seed: seed,
+            categories: categories,
+            selected: selectedId == seed.id,
+            onTap: () => onSelected(seed.id),
+          );
+        },
+      ),
     );
   }
 }
 
-/// One grid cell: icon + label; selected = gold border + faint gold fill.
-class _CategoryCell extends StatelessWidget {
-  const _CategoryCell({
+/// Icon-free chip: name over a 1.5px gold rule when selected.
+class _CategoryChip extends StatelessWidget {
+  const _CategoryChip({
     required this.seed,
     required this.categories,
     required this.selected,
@@ -691,47 +825,44 @@ class _CategoryCell extends StatelessWidget {
   Widget build(BuildContext context) {
     final animationsDisabled = MediaQuery.disableAnimationsOf(context);
     String name = seed.name;
-    String iconName = seed.icon;
     for (final c in categories) {
       if (c.id == seed.id) {
         name = c.name;
-        iconName = c.icon ?? seed.icon;
         break;
       }
     }
     final color = selected ? AppColors.goldAccent : AppColors.inkSecondary;
-    return TouchedScale(
-      pressedScale: 0.97,
+    return GestureDetector(
       onTap: onTap,
-      child: AnimatedContainer(
+      behavior: HitTestBehavior.opaque,
+      child: Container(
         key: Key('category_cell_${seed.id}'),
-        duration: animationsDisabled
-            ? Duration.zero
-            : const Duration(milliseconds: 150),
-        curve: Curves.easeOut,
-        height: AppSpacing.categoryCellHeight,
-        decoration: BoxDecoration(
-          color: selected ? AppColors.goldContainer : Colors.transparent,
-          borderRadius: BorderRadius.circular(AppRadius.m),
-          border: Border.all(
-            color: selected ? AppColors.goldAccent : AppColors.hairline,
-          ),
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(
-              CategoryIcons.forName(iconName),
-              size: AppFont.categoryIcon,
-              color: color,
-            ),
-            const SizedBox(height: 2),
+            const SizedBox(height: 10),
             Text(
               name,
               style: TextStyle(
-                fontSize: AppFont.categoryLabel,
+                fontFamily: AppFont.sansFamily,
+                fontSize: 14,
+                height: 20 / 14,
+                fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
                 color: color,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
+            const SizedBox(height: 6),
+            AnimatedContainer(
+              duration: animationsDisabled
+                  ? Duration.zero
+                  : AppMotion.pressFast,
+              curve: Curves.easeOut,
+              height: 1.5,
+              width: selected ? 16 : 0,
+              decoration: BoxDecoration(
+                color: AppColors.goldAccent,
+                borderRadius: BorderRadius.circular(1),
               ),
             ),
           ],
@@ -756,74 +887,107 @@ class _Keypad extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        for (var row = 0; row < _rows.length; row++) ...[
-          if (row > 0) const SizedBox(height: AppSpacing.keypadGapY),
-          Row(
-            children: [
-              for (var col = 0; col < 3; col++) ...[
-                if (col > 0) const SizedBox(width: AppSpacing.keypadGapX),
-                Expanded(
-                  child: _KeyButton(
-                    value: _rows[row][col],
-                    onTap: () => onKey(_rows[row][col]),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.entryPagePadH),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var row = 0; row < _rows.length; row++) ...[
+            if (row > 0) const SizedBox(height: AppSpacing.keypadGapY),
+            Row(
+              children: [
+                for (var col = 0; col < 3; col++) ...[
+                  if (col > 0) const SizedBox(width: AppSpacing.keypadGapX),
+                  Expanded(
+                    child: _KeyButton(
+                      value: _rows[row][col],
+                      onTap: () => onKey(_rows[row][col]),
+                    ),
                   ),
-                ),
+                ],
               ],
-            ],
-          ),
+            ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }
 
-/// One key. Numbers are filled elevated (no border); `.` / backspace are
-/// transparent with a hairline border - the material hierarchy that keeps the
-/// keypad from reading as twelve equal blocks.
-class _KeyButton extends StatelessWidget {
+/// One key. No border and no fill at rest: the digit sits on the canvas, and a
+/// faint gold wash fades out on press. Twelve outlined boxes read as a template;
+/// bare digits with one shared press feedback read as a keypad.
+class _KeyButton extends StatefulWidget {
   const _KeyButton({required this.value, required this.onTap});
 
   final String value;
   final VoidCallback onTap;
 
-  bool get _isDigit => value != '.' && value != 'backspace';
+  @override
+  State<_KeyButton> createState() => _KeyButtonState();
+}
+
+class _KeyButtonState extends State<_KeyButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _press = AnimationController(
+    vsync: this,
+    duration: AppMotion.pressFast,
+  );
+
+  bool get _isDigit => widget.value != '.' && widget.value != 'backspace';
+
+  @override
+  void dispose() {
+    _press.dispose();
+    super.dispose();
+  }
+
+  void _handleTap() {
+    HapticFeedback.selectionClick();
+    _press.forward(from: 1).then((_) => _press.reverse());
+    widget.onTap();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final label = value == 'backspace' ? '⌫' : value;
-    return TouchedScale(
-      pressedScale: 0.97,
-      pressDuration: const Duration(milliseconds: 120),
-      onPressHaptic: () => HapticFeedback.selectionClick(),
-      onTap: onTap,
-      child: Container(
-        key: Key('key_$value'),
-        height: 56,
-        decoration: BoxDecoration(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(AppRadius.key),
-          border: Border.all(
-            color: _isDigit ? AppColors.hairline : Colors.transparent,
-          ),
-        ),
-        child: Center(
-          child: Text(
-            label,
-            style: _isDigit
-                ? const TextStyle(
-                    fontFamily: 'PlayfairDisplay',
-                    fontWeight: FontWeight.w600,
-                    fontSize: AppFont.keyNumber,
-                    color: AppColors.ink,
-                    fontFeatures: AppFont.tabularFigures,
-                  )
-                : const TextStyle(
-                    fontSize: AppFont.keySymbol,
-                    color: AppColors.inkSecondary,
+    final label = widget.value == 'backspace' ? '⌫' : widget.value;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    return GestureDetector(
+      onTap: _handleTap,
+      behavior: HitTestBehavior.opaque,
+      child: SizedBox(
+        key: Key('key_${widget.value}'),
+        height: AppSpacing.keyHeight,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            if (!reduceMotion)
+              FadeTransition(
+                opacity: _press,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.goldContainer,
+                    borderRadius: BorderRadius.circular(AppRadius.m),
                   ),
-          ),
+                ),
+              ),
+            Text(
+              label,
+              style: _isDigit
+                  ? const TextStyle(
+                      fontFamily: 'PlayfairDisplay',
+                      fontWeight: FontWeight.w600,
+                      fontSize: AppFont.keyNumber,
+                      color: AppColors.ink,
+                      fontFeatures: AppFont.tabularFigures,
+                    )
+                  : const TextStyle(
+                      fontFamily: AppFont.sansFamily,
+                      fontSize: AppFont.keySymbol,
+                      color: AppColors.inkSecondary,
+                    ),
+            ),
+          ],
         ),
       ),
     );
@@ -855,17 +1019,21 @@ class _ConfirmBar extends StatelessWidget {
           onPressHaptic: () => HapticFeedback.mediumImpact(),
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: AppColors.goldContainer,
-              borderRadius: BorderRadius.circular(AppRadius.l),
-              border: Border.all(color: AppColors.goldDeep),
+              // The page's single primary action: solid gold, dark label.
+              color: enabled ? AppColors.goldAccent : AppColors.goldContainer,
+              borderRadius: BorderRadius.circular(AppRadius.m),
             ),
             child: TextButton(
               onPressed: enabled ? onPressed : null,
               style: TextButton.styleFrom(
-                foregroundColor: AppColors.goldAccent,
+                foregroundColor: AppColors.onGold,
                 disabledForegroundColor: AppColors.inkSecondary,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppRadius.m),
+                ),
                 textStyle: const TextStyle(
-                  fontSize: AppFont.title,
+                  fontFamily: AppFont.sansFamily,
+                  fontSize: 15,
                   fontWeight: FontWeight.w600,
                 ),
               ),

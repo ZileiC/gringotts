@@ -207,6 +207,10 @@ abstract final class AppSpacing {
   /// Breathing room above and below the key block ("ma", not leftover space).
   static const double keypadVertMargin = 12;
 
+  /// Key height for the borderless keypad: tall enough for a thumb target,
+  /// short enough that four rows plus the confirm key fit on a small phone.
+  static const double keyHeight = 64;
+
   /// Speed-entry page horizontal padding.
   static const double entryPagePadH = 14;
 
@@ -269,6 +273,9 @@ abstract final class AppMotion {
 
   /// Chart entry: values grow from zero along one curve.
   static const Duration chartReveal = Duration(milliseconds: 640);
+
+  /// Page entrance for the quick-entry surface: one fade + short rise.
+  static const Duration entryReveal = Duration(milliseconds: 240);
 }
 
 /// Corner radius scale.

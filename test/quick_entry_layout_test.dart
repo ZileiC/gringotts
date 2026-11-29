@@ -283,7 +283,7 @@ void main() {
     expect(cellColor(tester, categoryIdDining), AppColors.goldAccent);
   });
 
-  testWidgets('category rail: nine chips, fixed order, scrolls horizontally',
+  testWidgets('category grid: nine cells, fixed order, never scrolls sideways',
       (tester) async {
     await tester.pumpWidget(harness(now: midday));
     await tester.pumpAndSettle();
@@ -306,15 +306,15 @@ void main() {
         .toList();
     expect(names, ['餐饮', '交通', '购物', '居住', '娱乐', '学习', '医疗', '人情', '其他']);
 
-    // The rail is the page's one horizontal scroller: nine chips keep their
-    // order and overflow sideways instead of eating a third of the height.
+    // All nine stay on screen: the grid owns no Scrollable, so the muscle
+    // memory of the fixed 3x3 positions survives.
     expect(
       find.descendant(
         of: find.byKey(const Key('category_grid')),
         matching: find.byType(Scrollable),
       ),
-      findsOneWidget,
-      reason: 'the category rail scrolls horizontally by design',
+      findsNothing,
+      reason: 'the category grid must never scroll',
     );
   });
 
@@ -366,11 +366,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(cellColor(tester, categoryIdDining), AppColors.goldAccent);
 
-    // The rail scrolls sideways, so a later chip has to be brought into view.
-    await tester.ensureVisible(
-      find.byKey(Key('category_cell_$categoryIdGift')),
-    );
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(Key('category_cell_$categoryIdGift')));
     await tester.pumpAndSettle();
     expect(cellColor(tester, categoryIdGift), AppColors.goldAccent);
@@ -485,24 +480,34 @@ void main() {
     expect(dot.fontSize, AppFont.keySymbol);
   });
 
-  testWidgets('confirm key: the page\'s one solid gold action, no gradient',
+  testWidgets('confirm key: solid gold when armed, quiet outline when empty',
       (tester) async {
     await tester.pumpWidget(harness(now: midday));
     await tester.pumpAndSettle();
 
-    final deco = tester
-        .widget<DecoratedBox>(find.descendant(
-          of: find.byKey(const Key('confirm_cta')),
-          matching: find.byType(DecoratedBox),
-        ))
-        .decoration as BoxDecoration;
-    expect(deco.gradient, isNull, reason: 'no gradient fill');
-    // Solid gold is the primary action; the disabled state falls back to the
-    // quiet gold container so an empty amount never looks pressable.
-    expect(deco.color, anyOf(AppColors.goldAccent, AppColors.goldContainer));
+    BoxDecoration confirmDecoration() => tester
+        .widget<AnimatedContainer>(
+          find.descendant(
+            of: find.byKey(const Key('confirm_cta')),
+            matching: find.byType(AnimatedContainer),
+          ),
+        )
+        .decoration! as BoxDecoration;
+
+    // Empty amount: no filled block, just a hairline outline.
+    var deco = confirmDecoration();
+    expect(deco.color, Colors.transparent);
+    expect((deco.border! as Border).top.color, AppColors.hairline);
+    expect(deco.gradient, isNull);
+
+    // With an amount it becomes the page's one solid gold action.
+    await tapKey(tester, '1');
+    deco = confirmDecoration();
+    expect(deco.color, AppColors.goldAccent);
+    expect((deco.border! as Border).top.color, AppColors.goldAccent);
     expect(
       tester.getSize(find.byKey(const Key('confirm_cta'))).height,
-      AppSpacing.entryConfirmHeight,
+      greaterThanOrEqualTo(48),
     );
   });
 

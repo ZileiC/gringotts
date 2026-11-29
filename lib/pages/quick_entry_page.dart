@@ -10,6 +10,7 @@ import '../domain/seed_ids.dart';
 import '../services/budget_engine.dart';
 import '../services/smart_parser.dart';
 import '../services/smart_prefill.dart';
+import '../ui/category_icons.dart';
 import '../ui/motion.dart';
 import '../ui/tokens.dart';
 
@@ -184,6 +185,10 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
       autofocus: true,
       onKeyEvent: _handleKeyEvent,
       child: Scaffold(
+        // The keypad owns the bottom of this page; letting the system keyboard
+        // resize the body would drag it upward, which is the bug the owner
+        // reported twice. The name field sits at the top, so nothing is hidden.
+        resizeToAvoidBottomInset: false,
         body: SafeArea(
           child: StreamBuilder<List<Transaction>>(
             stream: ref.watch(transactionRepositoryProvider).watchAll(),
@@ -238,79 +243,70 @@ class _QuickEntryPageState extends ConsumerState<QuickEntryPage> {
         Expanded(
           child: Column(
             children: [
-              // Upper half scrolls: name, amount, allowance, categories. Only
-              // this part grows when the keyboard pops or the phone is short.
-              Flexible(
-                fit: FlexFit.loose,
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: SingleChildScrollView(
-                    physics: const InertialScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.entryPagePadH,
-                      AppSpacing.entryPagePadV,
-                      AppSpacing.entryPagePadH,
-                      AppSpacing.s,
-                    ),
-                    child: _Entrance(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _NameField(
-                            controller: _nameController,
-                            onChanged: (value) => setState(() => _name = value),
-                          ),
-                          const SizedBox(height: AppSpacing.s),
-                          _AmountRow(
-                            input: _input,
+              // Content hugs its own height: no distributed white space, so the
+              // grid sits right above the keypad and the leftover height stays
+              // at the bottom as thumb room instead of opening a gap mid-page.
+              Expanded(
+                child: SingleChildScrollView(
+                  physics: const InertialScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(
+                    AppSpacing.entryPagePadH,
+                    AppSpacing.entryPagePadV,
+                    AppSpacing.entryPagePadH,
+                    AppSpacing.s,
+                  ),
+                  child: _Entrance(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _NameField(
+                          controller: _nameController,
+                          onChanged: (value) => setState(() => _name = value),
+                        ),
+                        const SizedBox(height: 16),
+                        _AmountRow(
+                          input: _input,
+                          isIncome: _isIncome,
+                          overLimit:
+                              budget != null &&
+                              !_isIncome &&
+                              (amount ?? 0) >
+                                  _todayRemaining(transactions, budget, now),
+                          showClear: _showClear,
+                          onClear: _clearAmount,
+                        ),
+                        const SizedBox(height: 12),
+                        if (budget != null)
+                          _BudgetLinkRow(
+                            budget: budget,
+                            transactions: transactions,
+                            amountCents: amount ?? 0,
+                            now: now,
                             isIncome: _isIncome,
-                            // A spend bigger than what is left today turns red.
-                            overLimit:
-                                budget != null &&
-                                !_isIncome &&
-                                (amount ?? 0) >
-                                    _todayRemaining(transactions, budget, now),
-                            showClear: _showClear,
-                            onClear: _clearAmount,
                           ),
-                          const SizedBox(height: AppSpacing.s),
-                          if (budget != null)
-                            _BudgetLinkRow(
-                              budget: budget,
-                              transactions: transactions,
-                              amountCents: amount ?? 0,
-                              now: now,
-                              isIncome: _isIncome,
-                            ),
-                          if (budget != null)
-                            const SizedBox(height: AppSpacing.s),
-                          _CategoryGrid(
-                            categories: categories,
-                            selectedId: effectiveId,
-                            onSelected: (id) =>
-                                setState(() => _manualCategoryId = id),
-                          ),
-                          if (_lunchHintVisible)
-                            Padding(
-                              padding: const EdgeInsets.only(top: AppSpacing.s),
-                              child: _LunchHint(
-                                onConfirm: () => setState(
-                                  () => _manualCategoryId = categoryIdDining,
-                                ),
+                        if (budget != null) const SizedBox(height: 16),
+                        _CategoryGrid(
+                          categories: categories,
+                          selectedId: effectiveId,
+                          onSelected: (id) =>
+                              setState(() => _manualCategoryId = id),
+                        ),
+                        if (_lunchHintVisible)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 12),
+                            child: _LunchHint(
+                              onConfirm: () => setState(
+                                () => _manualCategoryId = categoryIdDining,
                               ),
                             ),
-                        ],
-                      ),
+                          ),
+                        const SizedBox(height: 16),
+                        _Keypad(onKey: _onKey),
+                      ],
                     ),
                   ),
                 ),
               ),
-              // The keypad follows the content, and the leftover height sits
-              // under it as comfortable thumb room, not as a dead band between
-              // the chips and the keys.
-              _Keypad(onKey: _onKey),
-              const Spacer(),
-              const SizedBox(height: AppSpacing.keypadVertMargin),
             ],
           ),
         ),
@@ -484,39 +480,74 @@ class _ModePill extends StatelessWidget {
 }
 
 /// Project-name input (the parser's new home; amount lives on the keypad).
-class _NameField extends StatelessWidget {
+class _NameField extends StatefulWidget {
   const _NameField({required this.controller, required this.onChanged});
 
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
 
   @override
+  State<_NameField> createState() => _NameFieldState();
+}
+
+class _NameFieldState extends State<_NameField> {
+  final FocusNode _focus = FocusNode();
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() => setState(() => _focused = _focus.hasFocus));
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    // No box: a single rule under the text, gold while editing. The theme's
+    // outline input border is inherited by every field, so it is disabled here
+    // explicitly rather than fought with padding.
     return Container(
-      padding: const EdgeInsets.only(top: 14, bottom: 12),
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: AppColors.hairline)),
+      padding: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: _focused ? AppColors.goldAccent : AppColors.hairline,
+            width: _focused ? 1.5 : 1,
+          ),
+        ),
       ),
       child: TextField(
         key: const Key('entry_name'),
-        controller: controller,
-        onChanged: onChanged,
+        controller: widget.controller,
+        focusNode: _focus,
+        onChanged: widget.onChanged,
         textInputAction: TextInputAction.done,
         cursorColor: AppColors.goldAccent,
         style: const TextStyle(
           fontFamily: AppFont.sansFamily,
-          fontSize: 15,
-          height: 22 / 15,
+          fontSize: 16,
+          height: 24 / 16,
           color: AppColors.ink,
         ),
-        decoration: const InputDecoration.collapsed(
+        decoration: const InputDecoration(
           hintText: '项目名',
           hintStyle: TextStyle(
             fontFamily: AppFont.sansFamily,
-            fontSize: 15,
-            height: 22 / 15,
+            fontSize: 16,
+            height: 24 / 16,
             color: AppColors.inkSecondary,
           ),
+          filled: false,
+          isDense: true,
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          contentPadding: EdgeInsets.zero,
         ),
       ),
     );
@@ -550,16 +581,6 @@ class _AmountRow extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          isIncome ? '收入金额' : '支出金额',
-          style: const TextStyle(
-            fontFamily: AppFont.sansFamily,
-            fontSize: AppFont.smallLine,
-            height: 16 / 12,
-            color: AppColors.inkSecondary,
-          ),
-        ),
-        const SizedBox(height: 2),
         Row(
           crossAxisAlignment: CrossAxisAlignment.baseline,
           textBaseline: TextBaseline.alphabetic,
@@ -767,9 +788,11 @@ class _Entrance extends StatelessWidget {
   }
 }
 
-/// One horizontal rail of categories. No boxes: the selected chip is a gold
-/// label with a gold underline, everything else is quiet text. Nine categories
-/// must not eat half the screen on a page whose job is typing a number.
+/// The nine fixed categories, restored as a 3x3 grid: muscle memory keeps the
+/// positions, and the grid fills the space between the amount and the keypad so
+/// there is no dead band. No box per cell at rest; only the selected one takes
+/// the faint gold plate, which is what keeps nine cells from reading as nine
+/// identical cards.
 class _CategoryGrid extends StatelessWidget {
   const _CategoryGrid({
     required this.categories,
@@ -783,33 +806,36 @@ class _CategoryGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
+    return Column(
       key: const Key('category_grid'),
-      height: 52,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(
-          horizontal: AppSpacing.entryPagePadH,
-        ),
-        itemCount: _seedCategories.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 4),
-        itemBuilder: (context, index) {
-          final seed = _seedCategories[index];
-          return _CategoryChip(
-            seed: seed,
-            categories: categories,
-            selected: selectedId == seed.id,
-            onTap: () => onSelected(seed.id),
-          );
-        },
-      ),
+      children: [
+        for (var row = 0; row < 3; row++) ...[
+          if (row > 0) const SizedBox(height: 2),
+          Row(
+            children: [
+              for (var col = 0; col < 3; col++) ...[
+                if (col > 0) const SizedBox(width: 2),
+                Expanded(
+                  child: _CategoryCell(
+                    seed: _seedCategories[row * 3 + col],
+                    categories: categories,
+                    selected: selectedId == _seedCategories[row * 3 + col].id,
+                    onTap: () => onSelected(_seedCategories[row * 3 + col].id),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ],
     );
   }
 }
 
-/// Icon-free chip: name over a 1.5px gold rule when selected.
-class _CategoryChip extends StatelessWidget {
-  const _CategoryChip({
+/// Icon over label. Rest is air; the selection is a faint gold plate with gold
+/// ink, so the grid reads as one quiet block with one lit cell.
+class _CategoryCell extends StatelessWidget {
+  const _CategoryCell({
     required this.seed,
     required this.categories,
     required this.selected,
@@ -825,44 +851,42 @@ class _CategoryChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final animationsDisabled = MediaQuery.disableAnimationsOf(context);
     String name = seed.name;
+    String iconName = seed.icon;
     for (final c in categories) {
       if (c.id == seed.id) {
         name = c.name;
+        iconName = c.icon ?? seed.icon;
         break;
       }
     }
     final color = selected ? AppColors.goldAccent : AppColors.inkSecondary;
-    return GestureDetector(
+    return TouchedScale(
+      pressedScale: 0.96,
       onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Container(
+      child: AnimatedContainer(
         key: Key('category_cell_${seed.id}'),
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        duration: animationsDisabled
+            ? Duration.zero
+            : const Duration(milliseconds: 140),
+        curve: Curves.easeOut,
+        height: 56,
+        decoration: BoxDecoration(
+          color: selected ? AppColors.goldContainer : Colors.transparent,
+          borderRadius: BorderRadius.circular(AppRadius.m),
+        ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            const SizedBox(height: 10),
+            Icon(CategoryIcons.forName(iconName), size: 20, color: color),
+            const SizedBox(height: 4),
             Text(
               name,
               style: TextStyle(
                 fontFamily: AppFont.sansFamily,
-                fontSize: 14,
-                height: 20 / 14,
+                fontSize: 12,
+                height: 16 / 12,
                 fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
                 color: color,
-              ),
-            ),
-            const SizedBox(height: 6),
-            AnimatedContainer(
-              duration: animationsDisabled
-                  ? Duration.zero
-                  : AppMotion.pressFast,
-              curve: Curves.easeOut,
-              height: 1.5,
-              width: selected ? 16 : 0,
-              decoration: BoxDecoration(
-                color: AppColors.goldAccent,
-                borderRadius: BorderRadius.circular(1),
               ),
             ),
           ],
@@ -994,7 +1018,9 @@ class _KeyButtonState extends State<_KeyButton>
   }
 }
 
-/// Confirm action: gold hairline + faint gold fill + gold text (no gradient).
+/// The page's one primary action: solid gold while it can be pressed, and a
+/// quiet hairline outline while there is nothing to record. A disabled button
+/// that still looks filled is the reason the old one read as a muddy block.
 class _ConfirmBar extends StatelessWidget {
   const _ConfirmBar({required this.enabled, required this.onPressed});
 
@@ -1006,22 +1032,26 @@ class _ConfirmBar extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppSpacing.entryPagePadH,
-        0,
+        8,
         AppSpacing.entryPagePadH,
         AppSpacing.s,
       ),
       child: SizedBox(
         key: const Key('confirm_cta'),
         width: double.infinity,
-        height: AppSpacing.entryConfirmHeight,
+        height: 50,
         child: TouchedScale(
-          pressedScale: 0.96,
+          pressedScale: 0.98,
           onPressHaptic: () => HapticFeedback.mediumImpact(),
-          child: DecoratedBox(
+          child: AnimatedContainer(
+            duration: AppMotion.pressFast,
+            curve: Curves.easeOut,
             decoration: BoxDecoration(
-              // The page's single primary action: solid gold, dark label.
-              color: enabled ? AppColors.goldAccent : AppColors.goldContainer,
-              borderRadius: BorderRadius.circular(AppRadius.m),
+              color: enabled ? AppColors.goldAccent : Colors.transparent,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: enabled ? AppColors.goldAccent : AppColors.hairline,
+              ),
             ),
             child: TextButton(
               onPressed: enabled ? onPressed : null,
@@ -1029,12 +1059,13 @@ class _ConfirmBar extends StatelessWidget {
                 foregroundColor: AppColors.onGold,
                 disabledForegroundColor: AppColors.inkSecondary,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(AppRadius.m),
+                  borderRadius: BorderRadius.circular(12),
                 ),
                 textStyle: const TextStyle(
                   fontFamily: AppFont.sansFamily,
                   fontSize: 15,
                   fontWeight: FontWeight.w600,
+                  letterSpacing: 0.5,
                 ),
               ),
               child: const Text('记一笔'),

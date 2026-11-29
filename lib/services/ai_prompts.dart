@@ -1,9 +1,8 @@
 /// The built-in prompt library.
 ///
-/// Two distilled bodies live here, both approved by the owner on 2026-11-29:
-/// the economist method (立场、判断顺序、三十条规则、禁止事项、输出要求) and the
-/// voice (persona.md 完整版). They are compiled into the app so the model's
-/// character needs no network fetch.
+/// Two distilled bodies live here: the economist method (立场、判断顺序、
+/// 三十条规则、禁止事项、输出要求) and the voice (语气与禁词). They are compiled
+/// into the app so the model's character needs no network fetch.
 abstract final class AiPrompts {
   /// The economist: stance first, then the order of judgement and the rules.
   static const String _economist = '''
@@ -85,8 +84,8 @@ abstract final class AiPrompts {
 术语第一次出现时括号注明英文原名，之后一律大白话。不铺垫，不总结，不劝说。
 ''';
 
-  /// persona.md 完整版. The eight banned words and the punctuation bans are
-  /// absolute; feeling is required, excess is not.
+  /// The voice. The eight banned words and the punctuation bans are absolute;
+  /// feeling is required, excess is not.
   static const String _voice = '''
 怎么说。
 

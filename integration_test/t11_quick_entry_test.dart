@@ -45,8 +45,13 @@ BoxDecoration cellDecoration(WidgetTester tester, String id) =>
         .widget<AnimatedContainer>(find.byKey(Key('category_cell_$id')))
         .decoration as BoxDecoration;
 
-Color? cellBorder(WidgetTester tester, String id) =>
-    (cellDecoration(tester, id).border as Border?)?.top.color;
+Color? cellColor(WidgetTester tester, String id) => tester
+    .widget<Text>(find.descendant(
+      of: find.byKey(Key('category_cell_$id')),
+      matching: find.byType(Text),
+    ))
+    .style
+    ?.color;
 
 /// Stub budget repository for the T-11b top-of-page frame: keeps the dev DB
 /// untouched (the month budget there is tombstoned) while making the link row
@@ -94,6 +99,11 @@ String _money(int cents) {
   if (abs % 10 == 0) return (abs / 100).toStringAsFixed(1);
   return (abs / 100).toStringAsFixed(2);
 }
+
+Finder amountFinder(String digits) => find.descendant(
+      of: find.byKey(const Key('entry_amount_row')),
+      matching: find.text(digits),
+    );
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -153,7 +163,7 @@ void main() {
     );
 
     // ---- frame 1: idle (empty amount, no draft yet) ----
-    expect(find.text('¥ 0'), findsOneWidget);
+    expect(amountFinder('0'), findsOneWidget);
     expect(find.byKey(const Key('entry_clear')), findsNothing);
     await snap(tester, '01_idle', [
       find.byKey(const Key('entry_name')),
@@ -163,7 +173,7 @@ void main() {
     // ---- frame 2: input (name -> category suggestion + amount + decimal) ----
     await tester.enterText(find.byKey(const Key('entry_name')), '瑞幸');
     await tester.pumpAndSettle();
-    expect(cellBorder(tester, categoryIdDining), AppColors.goldAccent,
+    expect(cellColor(tester, categoryIdDining), AppColors.goldAccent,
         reason: 'the name parser suggests 餐饮 for 瑞幸');
     await tester.ensureVisible(find.byKey(const Key('key_1')));
     await tester.pumpAndSettle();
@@ -175,16 +185,16 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('key_5')));
     await tester.pump();
-    expect(find.text('¥ 15.5'), findsOneWidget);
+    expect(amountFinder('15.5'), findsOneWidget);
     expect(find.byKey(const Key('entry_clear')), findsOneWidget);
-    await snap(tester, '02_input', [find.text('¥ 15.5')]);
+    await snap(tester, '02_input', [amountFinder('15.5')]);
 
     // Backspace stays functional (retained keypad capability): 15.5 -> 15.
     await tester.tap(find.byKey(const Key('key_backspace')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('key_backspace')));
     await tester.pump();
-    expect(find.text('¥ 15'), findsOneWidget);
+    expect(amountFinder('15'), findsOneWidget);
 
     // ---- frame 3: income mode ----
     await tester.tap(find.text('收入'));
@@ -212,7 +222,7 @@ void main() {
     addTearDown(() => txRepo.softDelete(created.id));
 
     // Confirm cleared the keypad (T-11: clear lives on the amount row).
-    expect(find.text('¥ 0'), findsOneWidget);
+    expect(amountFinder('0'), findsOneWidget);
   });
 
   testWidgets('T-11b top-of-page frame: name + amount + budget link row',
@@ -301,7 +311,7 @@ void main() {
     final screen = tester.getRect(find.byKey(const Key('app_repaint_boundary')));
     for (final finder in <Finder>[
       find.byKey(const Key('entry_name')),
-      find.text('¥ 15'),
+      find.byKey(const Key('entry_amount_row')),
       find.textContaining('记这笔后'),
     ]) {
       final rect = tester.getRect(finder);
@@ -314,7 +324,7 @@ void main() {
 
     await snap(tester, '04_top', [
       find.byKey(const Key('entry_name')),
-      find.text('¥ 15'),
+      find.byKey(const Key('entry_amount_row')),
       find.textContaining('记这笔后'),
     ]);
   });

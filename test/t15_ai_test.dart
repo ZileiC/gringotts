@@ -36,10 +36,8 @@ class _FakeTransport implements AiTransport {
     required String apiKey,
     required String body,
     required Duration timeout,
-  }) =>
-      onSend(uri, apiKey, body);
+  }) => onSend(uri, apiKey, body);
 }
-
 
 /// The T-15 configured-state check only needs the page chrome, not the analysis
 /// pipeline (T-16 covers that); this controller keeps load() a no-op so the
@@ -101,8 +99,13 @@ Future<void> disposeTree(WidgetTester tester) async {
 
 void main() {
   test('T-15 presets carry baseURL + default model; defaults are frozen', () {
-    expect(aiProviderPresets.map((p) => p.label).toList(),
-        ['DeepSeek', 'OpenAI', '通义', 'Kimi', '自定义']);
+    expect(aiProviderPresets.map((p) => p.label).toList(), [
+      'DeepSeek',
+      'OpenAI',
+      '通义',
+      'Kimi',
+      '自定义',
+    ]);
     for (final preset in aiProviderPresets) {
       if (preset.id == AiProviderId.custom) continue;
       expect(preset.baseUrl, startsWith('https://'));
@@ -115,61 +118,80 @@ void main() {
     expect(AiSettings.tryDecode(settings.encode()), settings);
   });
 
-  test('T-15 client taxonomy: notConfigured/401/timeout/network/429/empty',
-      () async {
-    final settings = AiSettings.fromPreset(AiProviderId.deepseek);
-    AiClient clientWith(Future<AiHttpResponse> Function() answer) => AiClient(
-        transport: _FakeTransport((_, _, _) => answer()));
+  test(
+    'T-15 client taxonomy: notConfigured/401/timeout/network/429/empty',
+    () async {
+      final settings = AiSettings.fromPreset(AiProviderId.deepseek);
+      AiClient clientWith(Future<AiHttpResponse> Function() answer) =>
+          AiClient(transport: _FakeTransport((_, _, _) => answer()));
 
-    Future<AiErrorKind?> kindOf(Future<AiHttpResponse> Function() answer,
-            {String apiKey = 'k'}) async =>
-        (await clientWith(answer)
-                .testConnection(settings: settings, apiKey: apiKey))
-            .error;
+      Future<AiErrorKind?> kindOf(
+        Future<AiHttpResponse> Function() answer, {
+        String apiKey = 'k',
+      }) async => (await clientWith(
+        answer,
+      ).testConnection(settings: settings, apiKey: apiKey)).error;
 
-    expect(await kindOf(() async => const AiHttpResponse(200, _okBody),
-            apiKey: ''), AiErrorKind.notConfigured);
-    expect(await kindOf(() async => const AiHttpResponse(401, '{}')),
-        AiErrorKind.unauthorized);
-    expect(
-        await kindOf(() async =>
-            throw const AiTransportFailure(AiErrorKind.timeout)),
-        AiErrorKind.timeout);
-    expect(
-        await kindOf(() async =>
-            throw const AiTransportFailure(AiErrorKind.network)),
-        AiErrorKind.network);
-    expect(await kindOf(() async => const AiHttpResponse(429, '{}')),
-        AiErrorKind.rateLimited);
-    expect(
-        await kindOf(() async =>
-            const AiHttpResponse(200, '{"choices":[]}')),
-        AiErrorKind.emptyReply);
+      expect(
+        await kindOf(
+          () async => const AiHttpResponse(200, _okBody),
+          apiKey: '',
+        ),
+        AiErrorKind.notConfigured,
+      );
+      expect(
+        await kindOf(() async => const AiHttpResponse(401, '{}')),
+        AiErrorKind.unauthorized,
+      );
+      expect(
+        await kindOf(
+          () async => throw const AiTransportFailure(AiErrorKind.timeout),
+        ),
+        AiErrorKind.timeout,
+      );
+      expect(
+        await kindOf(
+          () async => throw const AiTransportFailure(AiErrorKind.network),
+        ),
+        AiErrorKind.network,
+      );
+      expect(
+        await kindOf(() async => const AiHttpResponse(429, '{}')),
+        AiErrorKind.rateLimited,
+      );
+      expect(
+        await kindOf(() async => const AiHttpResponse(200, '{"choices":[]}')),
+        AiErrorKind.emptyReply,
+      );
 
-    final ok = await clientWith(() async => const AiHttpResponse(200, _okBody))
-        .testConnection(settings: settings, apiKey: 'k');
-    expect(ok.ok, isTrue);
-    expect(ok.latencyMs, isNotNull);
-  });
+      final ok = await clientWith(
+        () async => const AiHttpResponse(200, _okBody),
+      ).testConnection(settings: settings, apiKey: 'k');
+      expect(ok.ok, isTrue);
+      expect(ok.latencyMs, isNotNull);
+    },
+  );
 
-  test('T-15 probe is one minimal request, never an analysis payload',
-      () async {
-    String? captured;
-    final client = AiClient(
-      transport: _FakeTransport((_, _, body) async {
-        captured = body;
-        return const AiHttpResponse(200, _okBody);
-      }),
-    );
-    await client.testConnection(
-      settings: AiSettings.fromPreset(AiProviderId.deepseek),
-      apiKey: 'k',
-    );
-    final decoded = jsonDecode(captured!) as Map<String, dynamic>;
-    expect(decoded['max_tokens'], 1);
-    expect(decoded['stream'], false);
-    expect((decoded['messages'] as List<dynamic>).length, 1);
-  });
+  test(
+    'T-15 probe is one minimal request, never an analysis payload',
+    () async {
+      String? captured;
+      final client = AiClient(
+        transport: _FakeTransport((_, _, body) async {
+          captured = body;
+          return const AiHttpResponse(200, _okBody);
+        }),
+      );
+      await client.testConnection(
+        settings: AiSettings.fromPreset(AiProviderId.deepseek),
+        apiKey: 'k',
+      );
+      final decoded = jsonDecode(captured!) as Map<String, dynamic>;
+      expect(decoded['max_tokens'], 1);
+      expect(decoded['stream'], false);
+      expect((decoded['messages'] as List<dynamic>).length, 1);
+    },
+  );
 
   test('T-15 restart: key + settings are read back from the store', () async {
     final store = InMemoryAiKeyStore();
@@ -178,7 +200,8 @@ void main() {
     );
     await first.read(aiConfigProvider.future);
     first.read(aiConfigProvider.notifier).updateApiKey('sk-roundtrip');
-    first.read(aiConfigProvider.notifier)
+    first
+        .read(aiConfigProvider.notifier)
         .updateSettings(AiSettings.fromPreset(AiProviderId.openai));
     first.dispose();
 
@@ -188,35 +211,49 @@ void main() {
     final restored = await second.read(aiConfigProvider.future);
     expect(restored.apiKey, 'sk-roundtrip');
     expect(restored.settings.providerId, AiProviderId.openai);
-    expect(restored.settings.baseUrl,
-        aiPresetFor(AiProviderId.openai).baseUrl);
+    expect(restored.settings.baseUrl, aiPresetFor(AiProviderId.openai).baseUrl);
     expect(restored.configured, isTrue);
     second.dispose();
   });
 
-  test('T-15 source audit: key never in source; secure storage is the sink',
-      () {
-    expect(File('pubspec.yaml').readAsStringSync(),
-        contains('flutter_secure_storage'));
-    expect(File('lib/services/ai_key_store.dart').readAsStringSync(),
-        contains('flutter_secure_storage'));
+  test(
+    'T-15 source audit: key never in source; secure storage is the sink',
+    () {
+      expect(
+        File('pubspec.yaml').readAsStringSync(),
+        contains('flutter_secure_storage'),
+      );
+      expect(
+        File('lib/services/ai_key_store.dart').readAsStringSync(),
+        contains('flutter_secure_storage'),
+      );
 
-    final aiSources = Directory('lib')
-        .listSync(recursive: true)
-        .whereType<File>()
-        .where((f) => f.path.endsWith('.dart'))
-        .map((f) => f.readAsStringSync())
-        .join('\n');
-    expect(RegExp(r'sk-[A-Za-z0-9]{8,}').hasMatch(aiSources), isFalse,
-        reason: 'no literal API key may live in the source tree');
-    expect(RegExp(r'print\([^)]*[Kk]ey').hasMatch(aiSources), isFalse,
-        reason: 'the key is never sent to a log');
-    expect(File('lib/services/ai_key_store.dart').readAsStringSync(),
-        contains('InMemoryAiKeyStore'));
-  });
+      final aiSources = Directory('lib')
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.dart'))
+          .map((f) => f.readAsStringSync())
+          .join('\n');
+      expect(
+        RegExp(r'sk-[A-Za-z0-9]{8,}').hasMatch(aiSources),
+        isFalse,
+        reason: 'no literal API key may live in the source tree',
+      );
+      expect(
+        RegExp(r'print\([^)]*[Kk]ey').hasMatch(aiSources),
+        isFalse,
+        reason: 'the key is never sent to a log',
+      );
+      expect(
+        File('lib/services/ai_key_store.dart').readAsStringSync(),
+        contains('InMemoryAiKeyStore'),
+      );
+    },
+  );
 
-  testWidgets('T-15 config chrome: 5 chips / folded advanced / privacy card',
-      (tester) async {
+  testWidgets('T-15 config chrome: 5 chips / folded advanced / privacy card', (
+    tester,
+  ) async {
     await pumpConfig(tester, store: InMemoryAiKeyStore());
 
     for (final preset in aiProviderPresets) {
@@ -237,11 +274,14 @@ void main() {
 
     // DeepSeek is the default selection.
     Color? chipColor(String id) {
-      final container = tester.widget<Container>(find
-          .descendant(
+      final container = tester.widget<Container>(
+        find
+            .descendant(
               of: find.byKey(Key('ai_preset_$id')),
-              matching: find.byType(Container))
-          .first);
+              matching: find.byType(Container),
+            )
+            .first,
+      );
       return (container.decoration as BoxDecoration).color;
     }
 
@@ -257,15 +297,11 @@ void main() {
     await disposeTree(tester);
   });
 
-  testWidgets('T-15 测试连接 three states: 可用 / key 无效 / 连不上',
-      (tester) async {
-    final transport =
-        _FakeTransport((_, _, _) async => const AiHttpResponse(200, _okBody));
-    await pumpConfig(
-      tester,
-      store: InMemoryAiKeyStore(),
-      transport: transport,
+  testWidgets('T-15 测试连接 three states: 可用 / key 无效 / 连不上', (tester) async {
+    final transport = _FakeTransport(
+      (_, _, _) async => const AiHttpResponse(200, _okBody),
     );
+    await pumpConfig(tester, store: InMemoryAiKeyStore(), transport: transport);
     await tester.enterText(find.byKey(const Key('ai_key_field')), 'sk-probe');
     await tester.pumpAndSettle();
 
@@ -276,11 +312,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('可用 '), findsOneWidget);
 
-    transport.onSend =
-        (_, _, _) async => const AiHttpResponse(401, '{"error":"bad key"}');
+    transport.onSend = (_, _, _) async =>
+        const AiHttpResponse(401, '{"error":"bad key"}');
     await tester.tap(button);
     await tester.pumpAndSettle();
-    expect(find.text('key 无效，请检查是否复制完整'), findsOneWidget);
+    // The status line now carries the machine reason behind the sentence.
+    expect(find.textContaining('key 无效'), findsOneWidget);
+    expect(find.textContaining('HTTP 401'), findsOneWidget);
 
     transport.onSend = (_, _, _) async =>
         throw const AiTransportFailure(AiErrorKind.network);
@@ -291,8 +329,9 @@ void main() {
     await disposeTree(tester);
   });
 
-  testWidgets('T-15 AI tab: 未配置 guide, no fake data, reaches the config page',
-      (tester) async {
+  testWidgets('T-15 AI tab: 未配置 guide, no fake data, reaches the config page', (
+    tester,
+  ) async {
     await pumpAiPage(tester, InMemoryAiKeyStore());
 
     expect(find.byKey(const Key('ai_unconfigured_guide')), findsOneWidget);
@@ -301,8 +340,11 @@ void main() {
     expect(find.text('本月分析'), findsOneWidget);
     expect(find.text('对话记录'), findsOneWidget);
     expect(find.text('只发聚合统计'), findsOneWidget);
-    expect(find.textContaining('唤醒'), findsNothing,
-        reason: 'T-15 must not draw the 唤醒 AI key');
+    expect(
+      find.textContaining('唤醒'),
+      findsNothing,
+      reason: 'T-15 must not draw the 唤醒 AI key',
+    );
 
     await tester.tap(find.byKey(const Key('ai_go_configure')));
     await tester.pumpAndSettle();
@@ -317,8 +359,9 @@ void main() {
     container.dispose();
   });
 
-  testWidgets('T-15 AI tab drops the guide once a key is stored',
-      (tester) async {
+  testWidgets('T-15 AI tab drops the guide once a key is stored', (
+    tester,
+  ) async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
     final migrator = db.createMigrator();

@@ -48,9 +48,7 @@ class AiReportState {
 }
 
 final aiReportAnalysisProvider =
-    NotifierProvider<AiReportController, AiReportState>(
-  AiReportController.new,
-);
+    NotifierProvider<AiReportController, AiReportState>(AiReportController.new);
 
 class AiReportController extends Notifier<AiReportState> {
   void _emit(AiReportState value) {
@@ -186,7 +184,10 @@ class AiReportController extends Notifier<AiReportState> {
             generatedAt: prev.generatedAt,
             fromCache: prev.fromCache,
             staleCache: prev.text != null,
-            notice: AiAnalysisController.messageFor(failure.kind),
+            notice: AiAnalysisController.messageFor(
+              failure.kind,
+              detail: failure.detail,
+            ),
             scope: scope,
           ),
         );
@@ -194,14 +195,17 @@ class AiReportController extends Notifier<AiReportState> {
     } catch (_) {
       if (ref.mounted) rethrow;
     } finally {
-      final nextBusy = Set<AiAnalysisScope>.from(state.busyScopes)..remove(scope);
+      final nextBusy = Set<AiAnalysisScope>.from(state.busyScopes)
+        ..remove(scope);
       _emit(AiReportState(reports: state.reports, busyScopes: nextBusy));
     }
   }
 
   void _updateScope(AiAnalysisScope scope, AiReportAnalysis analysis) {
     if (!ref.mounted) return;
-    final nextReports = Map<AiAnalysisScope, AiReportAnalysis>.from(state.reports);
+    final nextReports = Map<AiAnalysisScope, AiReportAnalysis>.from(
+      state.reports,
+    );
     nextReports[scope] = analysis;
     final nextBusy = Set<AiAnalysisScope>.from(state.busyScopes)..remove(scope);
     _emit(AiReportState(reports: nextReports, busyScopes: nextBusy));

@@ -318,7 +318,9 @@ void main() {
 
       await container.read(aiMonthlyAnalysisProvider.notifier).load();
       final state = container.read(aiMonthlyAnalysisProvider);
-      expect(state.notice, '配置里的 key 好像无效，去检查一下');
+      // The notice carries the machine reason after the sentence.
+      expect(state.notice, contains('配置里的 key 好像无效'));
+      expect(state.notice, contains('HTTP 401'));
       expect(state.suggestions, isEmpty);
       expect(transport.bodies.length, 1);
     });

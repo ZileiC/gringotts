@@ -270,7 +270,7 @@ class _AiChatSheetState extends ConsumerState<AiChatSheet> {
       }
       setState(() {
         _busy = false;
-        _error = AiAnalysisController.messageFor(kind);
+        _error = AiAnalysisController.messageFor(kind, detail: failure.detail);
       });
     }
     ref.invalidate(

@@ -22,15 +22,19 @@ enum AiErrorKind {
 
 /// Outcome of the one-shot probe.
 class AiTestResult {
-  const AiTestResult._(this.ok, this.latencyMs, this.error);
+  const AiTestResult._(this.ok, this.latencyMs, this.error, this.detail);
 
-  const AiTestResult.ok(int latencyMs) : this._(true, latencyMs, null);
+  const AiTestResult.ok(int latencyMs) : this._(true, latencyMs, null, null);
 
-  const AiTestResult.failed(AiErrorKind error) : this._(false, null, error);
+  const AiTestResult.failed(AiErrorKind error, {String? detail})
+    : this._(false, null, error, detail);
 
   final bool ok;
   final int? latencyMs;
   final AiErrorKind? error;
+
+  /// The machine reason behind a failure, for the config page's status line.
+  final String? detail;
 }
 
 /// One raw HTTP answer (status + text body).
@@ -54,9 +58,14 @@ abstract interface class AiTransport {
 }
 
 class AiTransportFailure implements Exception {
-  const AiTransportFailure(this.kind);
+  const AiTransportFailure(this.kind, [this.detail]);
 
   final AiErrorKind kind;
+
+  /// A short machine reason for the failure ("Socket errno 7", "HTTP 400"),
+  /// never the key and never the response body. The page shows it next to the
+  /// sentence so a failure can be told apart without re-running it.
+  final String? detail;
 }
 
 /// OpenAI-compatible `chat/completions` transport (dart:io).
@@ -74,10 +83,20 @@ class HttpAiTransport implements AiTransport {
     try {
       final request = await client.postUrl(uri).timeout(timeout);
       request.headers.contentType = ContentType.json;
+      // Two details that only bite on a real device:
+      // - without a length Dart sends `Transfer-Encoding: chunked`, which
+      //   gateways in front of the OpenAI-compatible endpoints reject;
+      // - the default `Dart/3.x` user agent is refused by some WAF rules.
+      final bytes = utf8.encode(body);
+      request.contentLength = bytes.length;
+      request.headers.set(
+        HttpHeaders.userAgentHeader,
+        'Gringotts/1.0 (+dart:io)',
+      );
       // The key only ever lives in the request header; it is never written to
       // a log, a file, an error message or a returned value.
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $apiKey');
-      request.write(body);
+      request.add(bytes);
       final response = await request.close().timeout(timeout);
       final text = await response
           .transform(utf8.decoder)
@@ -85,15 +104,19 @@ class HttpAiTransport implements AiTransport {
           .timeout(timeout);
       return AiHttpResponse(response.statusCode, text);
     } on TimeoutException {
-      throw const AiTransportFailure(AiErrorKind.timeout);
-    } on SocketException {
-      throw const AiTransportFailure(AiErrorKind.network);
+      throw const AiTransportFailure(AiErrorKind.timeout, 'Timeout');
+    } on SocketException catch (error) {
+      final code = error.osError?.errorCode;
+      throw AiTransportFailure(
+        AiErrorKind.network,
+        code == null ? 'Socket' : 'Socket errno $code',
+      );
     } on HandshakeException {
-      throw const AiTransportFailure(AiErrorKind.network);
-    } on HttpException {
-      throw const AiTransportFailure(AiErrorKind.network);
+      throw const AiTransportFailure(AiErrorKind.network, 'TLS handshake');
+    } on HttpException catch (error) {
+      throw AiTransportFailure(AiErrorKind.network, 'HTTP: ${error.message}');
     } on FormatException {
-      throw const AiTransportFailure(AiErrorKind.network);
+      throw const AiTransportFailure(AiErrorKind.network, 'Bad URL or body');
     } finally {
       client.close(force: true);
     }
@@ -133,11 +156,14 @@ class AiClient {
     final Duration timeout = settings.timeoutSeconds <= 0
         ? defaultTimeout
         : Duration(seconds: settings.timeoutSeconds);
+    // A pasted key often carries a trailing newline; an untrimmed value makes
+    // the Authorization header malformed and dies as "no network".
+    final key = apiKey.trim();
     final stopwatch = Stopwatch()..start();
     try {
       final response = await transport.send(
         uri: endpointFor(settings.baseUrl),
-        apiKey: apiKey,
+        apiKey: key,
         body: jsonEncode(<String, dynamic>{
           'model': settings.model,
           'messages': <Map<String, String>>[
@@ -151,13 +177,18 @@ class AiClient {
       );
       stopwatch.stop();
       final statusError = _errorForStatus(response.statusCode);
-      if (statusError != null) return AiTestResult.failed(statusError);
+      if (statusError != null) {
+        return AiTestResult.failed(
+          statusError,
+          detail: 'HTTP ${response.statusCode}',
+        );
+      }
       if (!_hasReplyContent(response.body)) {
         return const AiTestResult.failed(AiErrorKind.emptyReply);
       }
       return AiTestResult.ok(stopwatch.elapsedMilliseconds);
     } on AiTransportFailure catch (failure) {
-      return AiTestResult.failed(failure.kind);
+      return AiTestResult.failed(failure.kind, detail: failure.detail);
     } on FormatException {
       return const AiTestResult.failed(AiErrorKind.network);
     } catch (_) {
@@ -185,10 +216,11 @@ class AiClient {
     final Duration timeout = settings.timeoutSeconds <= 0
         ? defaultTimeout
         : Duration(seconds: settings.timeoutSeconds);
+    final key = apiKey.trim();
     try {
       final response = await transport.send(
         uri: endpointFor(settings.baseUrl),
-        apiKey: apiKey,
+        apiKey: key,
         body: jsonEncode(<String, dynamic>{
           'model': settings.model,
           'messages': messages,
@@ -199,7 +231,9 @@ class AiClient {
         timeout: timeout,
       );
       final statusError = _errorForStatus(response.statusCode);
-      if (statusError != null) throw AiTransportFailure(statusError);
+      if (statusError != null) {
+        throw AiTransportFailure(statusError, 'HTTP ${response.statusCode}');
+      }
       final text = _replyText(response.body);
       if (text == null || text.trim().isEmpty) {
         throw const AiTransportFailure(AiErrorKind.emptyReply);

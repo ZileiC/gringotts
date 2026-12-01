@@ -234,7 +234,7 @@ class AiAnalysisController extends Notifier<AiMonthlyAnalysis> {
             generatedAt: cached?.generatedAt,
             fromCache: cached != null,
             staleCache: cached != null,
-            notice: messageFor(failure.kind),
+            notice: messageFor(failure.kind, detail: failure.detail),
             evidence: evidence,
           ),
         );
@@ -261,7 +261,16 @@ class AiAnalysisController extends Notifier<AiMonthlyAnalysis> {
   }
 
   /// The sentence for each failure kind (DESIGN_AI.md section 10).
-  static String messageFor(AiErrorKind kind) => switch (kind) {
+  /// [detail] is the machine reason ("HTTP 400", "Socket errno 7") appended to
+  /// the sentence: without it a refused request and a dead network read the
+  /// same on the phone.
+  static String messageFor(AiErrorKind kind, {String? detail}) {
+    final sentence = _sentenceFor(kind);
+    if (detail == null || detail.trim().isEmpty) return sentence;
+    return '$sentence · ${detail.trim()}';
+  }
+
+  static String _sentenceFor(AiErrorKind kind) => switch (kind) {
     AiErrorKind.notConfigured => '还没配置 AI',
     AiErrorKind.unauthorized => '配置里的 key 好像无效，去检查一下',
     AiErrorKind.timeout => '上游超时，稍后再试',

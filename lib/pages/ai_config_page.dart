@@ -499,7 +499,11 @@ class _TestFeedback extends StatelessWidget {
         : AppColors.semanticExpense;
     final text = result.ok
         ? '可用  ${result.latencyMs ?? 0}ms'
-        : _messageFor(result.error);
+        : [
+            _messageFor(result.error),
+            if (result.detail != null && result.detail!.isNotEmpty)
+              result.detail!,
+          ].join(' · ');
     return Text(
       text,
       style: TextStyle(fontSize: AppFont.bodySm, color: color),

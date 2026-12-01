@@ -6,6 +6,14 @@
 class ChartScale {
   const ChartScale._();
 
+  /// Values within one percent of each other count as the same drawn value.
+  ///
+  /// A month's amortised baseline is split across its days and a 31-day month
+  /// leaves a one-cent remainder, so the line carries two values a cent apart.
+  /// Counting those as separate values made the outlier rule never fire, and
+  /// the baseline then flattened every expense bar in the month.
+  static const double _sameValueRatio = 0.01;
+
   /// Resolves the chart's [maxY] and the indexes that must be clamped.
   ///
   /// Indexes refer to the original [values] iterable. Zero and non-finite
@@ -37,7 +45,12 @@ class ChartScale {
     // outlier by supplying the same value as `v2`; compare distinct values.
     final distinct = <double>[];
     for (final entry in entries) {
-      if (!distinct.contains(entry.value)) distinct.add(entry.value);
+      final grouped = distinct.any(
+        (value) =>
+            entry.value >= value * (1 - _sameValueRatio) &&
+            entry.value <= value * (1 + _sameValueRatio),
+      );
+      if (!grouped) distinct.add(entry.value);
     }
 
     final clampedIndexes = <int>{};
@@ -45,7 +58,9 @@ class ChartScale {
     if (distinct.length >= 2 && distinct[0] > 2.5 * distinct[1]) {
       maxY = distinct[1] * 1.25;
       for (final entry in entries) {
-        if (entry.value == distinct[0]) clampedIndexes.add(entry.index);
+        if (entry.value >= distinct[0] * (1 - _sameValueRatio)) {
+          clampedIndexes.add(entry.index);
+        }
       }
     } else {
       maxY = entries.first.value * 1.25;

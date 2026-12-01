@@ -1,5 +1,7 @@
 import 'package:drift/drift.dart';
 
+export 'recurring_bill_repository.dart';
+
 import '../../domain/models.dart';
 import '../../domain/seed_ids.dart';
 import '../app_database.dart';

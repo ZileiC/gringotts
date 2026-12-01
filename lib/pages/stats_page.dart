@@ -19,6 +19,8 @@ import '../ui/money_format.dart';
 import '../ui/month_popover.dart';
 import '../ui/motion.dart';
 import '../ui/tokens.dart';
+import '../domain/models.dart';
+import '../ui/ai_report_card.dart';
 
 enum StatsRange { daily, monthly, yearly }
 
@@ -282,6 +284,23 @@ class _StatsPageState extends ConsumerState<StatsPage>
                                     ),
                                   ),
                                 ],
+                              ),
+                              const SizedBox(
+                                height: AppSpacing.analysisSectionGap,
+                              ),
+                              _FadeRise(
+                                delayFactor: 0.22,
+                                child: AiReportCard(
+                                  scope: switch (_range) {
+                                    StatsRange.daily =>
+                                      AiAnalysisScope.reportDay,
+                                    StatsRange.monthly =>
+                                      AiAnalysisScope.reportMonth,
+                                    StatsRange.yearly =>
+                                      AiAnalysisScope.reportYear,
+                                  },
+                                  periodLabel: _periodLabel,
+                                ),
                               ),
                               const SizedBox(
                                 height: AppSpacing.analysisSectionGap,

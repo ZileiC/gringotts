@@ -440,6 +440,8 @@ void main() {
           'pages/quick_entry_page.dart',
           'pages/stats_page.dart',
           'pages/transaction_detail_page.dart',
+          // The bills sheet leads with one figure of its own: 月均固定支出.
+          'ui/recurring_bills_sheet.dart',
         },
         reason: 'Playfair is reserved for the brand moments');
     // No serif on the analysis page outside that one brand number: the serif

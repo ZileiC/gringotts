@@ -26,6 +26,14 @@ void main() {
     expect(result.clampedIndexes, <int>{0, 1});
   });
 
+  test('a baseline split by a one-cent remainder still clamps', () {
+    // 300000 cents over 31 days: the per-day baseline alternates 9677 / 9678.
+    // Those are one drawn value, not two, or the outlier rule never fires.
+    final result = ChartScale.resolve(<num>[9678, 9677, 9678, 9677, 1500]);
+    expect(result.maxY, closeTo(1875, 0.0001));
+    expect(result.clampedIndexes, <int>{0, 1, 2, 3});
+  });
+
   test('invariant: maxY covers every unclamped drawn value', () {
     final cases = <List<num>>[
       <num>[67.5, 30, 12],

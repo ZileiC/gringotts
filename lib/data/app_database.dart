@@ -269,6 +269,41 @@ class AiMessages extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Recurring bills and subscriptions (T-19).
+///
+/// Detected from repeating transactions or registered manually by the user.
+/// Fixed spending does not distort statistics; derived totals stay unpersisted.
+class RecurringBills extends Table {
+  TextColumn get id => text().clientDefault(_newUuid)();
+
+  TextColumn get name => text()();
+
+  IntColumn get amountCents => integer()();
+
+  TextColumn get categoryId => text().nullable()();
+
+  TextColumn get period =>
+      textEnum<RecurringPeriod>().withDefault(const Constant('monthly'))();
+
+  IntColumn get billingDay => integer().nullable()();
+
+  BoolColumn get isActive => boolean().withDefault(const Constant(true))();
+
+  BoolColumn get autoDetected =>
+      boolean().withDefault(const Constant(false))();
+
+  DateTimeColumn get createdAt =>
+      dateTime().withDefault(currentDateAndTime)();
+
+  DateTimeColumn get updatedAt =>
+      dateTime().withDefault(currentDateAndTime)();
+
+  DateTimeColumn get deletedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
 @DriftDatabase(tables: [
   Transactions,
   Categories,
@@ -278,12 +313,13 @@ class AiMessages extends Table {
   AiAnalyses,
   AiConversations,
   AiMessages,
+  RecurringBills,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -292,6 +328,10 @@ class AppDatabase extends _$AppDatabase {
           await _seedCategories();
         },
         onUpgrade: (m, from, to) async {
+          if (from < 7) {
+            // V6 -> V7 (T-19): recurring bills and subscriptions. Additive only.
+            await m.createTable(recurringBills);
+          }
           if (from < 2) {
             // V1 -> V2: introduce asset_photos. Legacy single-photo assets
             // migrate their photoPath into the new table as sort 0 (cover).

@@ -30,3 +30,6 @@ enum AiAnalysisScope { month, reportDay, reportMonth, reportYear }
 
 /// Who said one AI message (DESIGN_AI.md section 8).
 enum AiMessageRole { user, assistant }
+
+/// Billing frequency for recurring expenses (T-19).
+enum RecurringPeriod { daily, weekly, monthly, yearly }

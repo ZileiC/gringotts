@@ -15,8 +15,8 @@ enum AiErrorKind {
   emptyReply,
 
   /// The server answered but refused the request (400 / 404 / 422). A wrong
-  /// model name or a wrong path looks like this, and calling it "no network"
-  /// sent the owner hunting for a connection problem that did not exist.
+  /// model name or a wrong path lands here, and reporting it as "no network"
+  /// sends the reader after a connection problem that does not exist.
   rejected,
 }
 

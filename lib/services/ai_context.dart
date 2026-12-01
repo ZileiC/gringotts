@@ -134,12 +134,230 @@ abstract final class AiContext {
     final wire = jsonEncode(canonical);
     assert(
       utf8.encode(wire).length <= maxBodyBytes,
-      'aggregate body exceeds the 2KB budget',
+      'aggregate body exceeds the byte budget',
     );
     return AiAggregate(
       body: canonical,
       fingerprint: sha256.convert(utf8.encode(wire)).toString(),
     );
+  }
+
+  /// Builds [AiAggregate] for periodic report interpretations (T-19).
+  static AiAggregate forReport({
+    required AiAnalysisScope scope,
+    required DateTime month,
+    required BudgetMonth? budget,
+    required List<Transaction> transactions,
+    required List<Category> categories,
+    required DateTime now,
+    List<Asset> assets = const <Asset>[],
+    List<BudgetMonth> allBudgets = const <BudgetMonth>[],
+  }) {
+    final periodName = switch (scope) {
+      AiAnalysisScope.reportDay => 'reportDay',
+      AiAnalysisScope.reportMonth => 'reportMonth',
+      AiAnalysisScope.reportYear => 'reportYear',
+      AiAnalysisScope.month => 'month',
+    };
+
+    final monthKey =
+        '${month.year.toString().padLeft(4, '0')}-'
+        '${month.month.toString().padLeft(2, '0')}';
+
+    // The chart this reading sits under decides the payload: the day view is
+    // the month's days, the month view the year's months, the year view the
+    // years. Handing month totals to a yearly chart is how an interpretation
+    // turns into invented advice.
+    final scoped = _reportTransactions(scope, month, transactions);
+    final series = _reportSeries(
+      scope: scope,
+      month: month,
+      transactions: scoped,
+      budget: budget,
+      allBudgets: allBudgets,
+    );
+
+    final spent = series.fold<int>(0, (sum, p) => sum + p.expenseCents);
+    final tempIncome = series.fold<int>(0, (sum, p) => sum + p.incomeCents);
+    final baseline = series.fold<int>(
+      0,
+      (sum, p) => sum + p.baselineIncomeCents,
+    );
+
+    PeriodPoint? peak;
+    for (final point in series) {
+      if (point.expenseCents <= 0) continue;
+      if (peak == null || point.expenseCents > peak.expenseCents) {
+        peak = point;
+      }
+    }
+
+    final budgetRows = _reportBudgets(scope, month, budget, allBudgets);
+    var spendableCents = 0;
+    for (final row in budgetRows) {
+      spendableCents += BudgetEngine.budgetCents(
+        incomeCents: row.incomeCents,
+        savingsTargetCents: row.savingsTargetCents,
+      );
+    }
+
+    final byCategory = _categorySlices(scoped, categories, spent);
+    final liveAssets =
+        assets.where((a) => a.deletedAt == null).toList(growable: false);
+    final netWorthCents = AssetPortfolio.breakdown(liveAssets).netCents;
+
+    final body = <String, Object?>{
+      'period': periodName,
+      'month': monthKey,
+      'scope': periodName,
+      'series': <Map<String, Object?>>[
+        for (final point in series)
+          <String, Object?>{
+            'k': point.label,
+            'spendYuan': _yuan(point.expenseCents),
+            'incomeYuan': _yuan(point.baselineIncomeCents + point.incomeCents),
+          },
+      ],
+      'summary': <String, Object?>{
+        'buckets': series.length,
+        'spendTotalYuan': _yuan(spent),
+        'incomeTotalYuan': _yuan(baseline + tempIncome),
+        'avgSpendYuan':
+            series.isEmpty ? null : _yuan((spent / series.length).round()),
+        'peakLabel': peak?.label,
+        'peakYuan': _yuan(peak?.expenseCents),
+      },
+      'budget': <String, Object?>{
+        'periodsWithBudget': budgetRows.length,
+        'spendableYuan': budgetRows.isEmpty ? null : _yuan(spendableCents),
+      },
+      'spend': <String, Object?>{
+        'totalYuan': _yuan(spent),
+        'byCategory': byCategory,
+      },
+      'income': <String, Object?>{
+        'guaranteeYuan': _yuan(baseline),
+        'oneOffYuan': _yuan(tempIncome),
+        'oneOffCount': _incomeCount(scoped),
+      },
+      'assets': <String, Object?>{
+        'netWorthYuan': _yuan(netWorthCents),
+        'liveCount': liveAssets.length,
+      },
+    };
+
+    final canonical = _canonical(body);
+    final wire = jsonEncode(canonical);
+    assert(
+      utf8.encode(wire).length <= maxBodyBytes,
+      'aggregate body exceeds the budget',
+    );
+    return AiAggregate(
+      body: canonical,
+      fingerprint: sha256.convert(utf8.encode(wire)).toString(),
+    );
+  }
+
+  /// The transactions a report scope actually covers, drafts and tombstones
+  /// dropped so the reading can never describe a row the pages do not count.
+  static List<Transaction> _reportTransactions(
+    AiAnalysisScope scope,
+    DateTime month,
+    List<Transaction> transactions,
+  ) {
+    final live = transactions
+        .where((t) => t.deletedAt == null && !t.isDraft)
+        .toList(growable: false);
+    switch (scope) {
+      case AiAnalysisScope.reportMonth:
+        return live
+            .where((t) => t.occurredAt.year == month.year)
+            .toList(growable: false);
+      case AiAnalysisScope.reportYear:
+        return live;
+      case AiAnalysisScope.reportDay:
+      case AiAnalysisScope.month:
+        return live
+            .where((t) =>
+                t.occurredAt.year == month.year &&
+                t.occurredAt.month == month.month)
+            .toList(growable: false);
+    }
+  }
+
+  /// The budget rows that apply to a report scope.
+  static List<BudgetMonth> _reportBudgets(
+    AiAnalysisScope scope,
+    DateTime month,
+    BudgetMonth? budget,
+    List<BudgetMonth> allBudgets,
+  ) {
+    switch (scope) {
+      case AiAnalysisScope.reportMonth:
+        final prefix = '${month.year}-';
+        return <BudgetMonth>[
+          for (final row in allBudgets)
+            if (row.deletedAt == null && row.yearMonth.startsWith(prefix)) row,
+        ];
+      case AiAnalysisScope.reportYear:
+        return <BudgetMonth>[
+          for (final row in allBudgets)
+            if (row.deletedAt == null) row,
+        ];
+      case AiAnalysisScope.reportDay:
+      case AiAnalysisScope.month:
+        return budget == null ? const <BudgetMonth>[] : <BudgetMonth>[budget];
+    }
+  }
+
+  /// One point per x tick of the chart the reading belongs to.
+  static List<PeriodPoint> _reportSeries({
+    required AiAnalysisScope scope,
+    required DateTime month,
+    required List<Transaction> transactions,
+    required BudgetMonth? budget,
+    required List<BudgetMonth> allBudgets,
+  }) {
+    switch (scope) {
+      case AiAnalysisScope.reportMonth:
+        final incomeByMonth = <int, int>{};
+        for (final row in allBudgets) {
+          if (row.deletedAt != null) continue;
+          final parts = row.yearMonth.split('-');
+          if (parts.length != 2) continue;
+          if (int.tryParse(parts[0]) != month.year) continue;
+          final m = int.tryParse(parts[1]);
+          if (m == null) continue;
+          incomeByMonth[m] = row.incomeCents;
+        }
+        return StatisticsService.monthlyTrend(
+          transactions,
+          year: month.year,
+          baselineIncomeByMonth: incomeByMonth,
+        );
+      case AiAnalysisScope.reportYear:
+        final incomeByYear = <int, int>{};
+        for (final row in allBudgets) {
+          if (row.deletedAt != null) continue;
+          final y = int.tryParse(row.yearMonth.split('-').first);
+          if (y == null) continue;
+          incomeByYear[y] = (incomeByYear[y] ?? 0) + row.incomeCents;
+        }
+        return StatisticsService.yearlyTrend(
+          transactions,
+          baselineIncomeByYear: incomeByYear,
+        );
+      case AiAnalysisScope.reportDay:
+      case AiAnalysisScope.month:
+        return StatisticsService.monthDays(
+          transactions,
+          month: month,
+          baselineIncomeByDayCents: StatisticsService.incomeBaselineByDay(
+            budget: budget,
+            month: month,
+          ),
+        );
+    }
   }
 
   /// The system prompt that frames the aggregate for the model.
@@ -154,6 +372,19 @@ abstract final class AiContext {
       '这是本月的聚合统计：\n${aggregate.json}\n\n'
       '请按格式给出 2 到 4 条建议。每条写成：\n'
       '结论\n依据：数字\n';
+
+  /// The user prompt for periodic report interpretation (T-19).
+  static String userReportPrompt(AiAggregate aggregate, AiAnalysisScope scope) {
+    final scopeLabel = switch (scope) {
+      AiAnalysisScope.reportDay => '日视图（整月按日展开）',
+      AiAnalysisScope.reportMonth => '月视图（年度各月对比）',
+      AiAnalysisScope.reportYear => '年视图（全部年份对比）',
+      AiAnalysisScope.month => '月度总览',
+    };
+    return '这是统计页 $scopeLabel 的图表聚合统计，series 里每一格就是图表上的一根柱子，'
+        'k 是刻度，spendYuan 是支出，incomeYuan 是收入。\n${aggregate.json}\n\n'
+        '请基于上述数据，输出最多三句话的精炼图表解读，说明收支现状与消费趋势。';
+  }
 
   static List<Map<String, Object?>> _categorySlices(
     List<Transaction> transactions,

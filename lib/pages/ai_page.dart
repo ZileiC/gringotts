@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,9 +7,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/app.dart';
 import '../services/ai_analysis.dart';
 import '../services/ai_chat_providers.dart';
+import '../services/ai_evidence.dart';
 import '../services/ai_providers.dart';
 import '../ui/ai_chat_sheet.dart';
 import 'ai_suggestion_page.dart';
+import '../ui/money_format.dart';
 import '../ui/month_popover.dart';
 import '../ui/motion.dart';
 import '../ui/tokens.dart';
@@ -68,6 +71,7 @@ class _AiPageState extends ConsumerState<AiPage> {
     final config = ref.watch(aiConfigProvider).value;
     final configured = config?.configured ?? false;
     final analysis = ref.watch(aiMonthlyAnalysisProvider);
+    final evidence = analysis.evidence;
     final now = DateTime.now();
     final isCurrentMonth = month.year == now.year && month.month == now.month;
 
@@ -108,6 +112,7 @@ class _AiPageState extends ConsumerState<AiPage> {
                           analysis: analysis,
                           busy: _busy,
                           onRefresh: _regenerate,
+                          evidence: evidence,
                         ),
                       if (configured) ...[
                         const SizedBox(height: AppSpacing.analysisSectionGap),
@@ -276,9 +281,11 @@ class _AnalysisCard extends StatelessWidget {
     required this.analysis,
     required this.busy,
     required this.onRefresh,
+    required this.evidence,
   });
 
   final AiMonthlyAnalysis analysis;
+  final AiEvidence evidence;
   final bool busy;
   final VoidCallback onRefresh;
 
@@ -328,9 +335,10 @@ class _AnalysisCard extends StatelessWidget {
         ),
         const SizedBox(height: 10),
         const Divider(height: 1, thickness: 1, color: AppColors.hairline),
+        const SizedBox(height: 14),
         if (analysis.isEmpty && !busy)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 22),
+            padding: const EdgeInsets.symmetric(vertical: 18),
             child: Text(
               '这个月还没有记录，先记一笔再来问。',
               key: const Key('ai_empty_month'),
@@ -338,11 +346,12 @@ class _AnalysisCard extends StatelessWidget {
             ),
           )
         else
-          for (var i = 0; i < count; i++)
-            _SuggestionRow(
+          for (var i = 0; i < count; i++) ...[
+            if (i > 0) const SizedBox(height: 12),
+            _SuggestionCard(
               key: Key('ai_suggestion_$i'),
-              ordinal: i + 1,
               suggestion: analysis.suggestions[i],
+              evidence: evidence,
               basisKey: Key('ai_basis_$i'),
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
@@ -355,6 +364,7 @@ class _AnalysisCard extends StatelessWidget {
                 ),
               ),
             ),
+          ],
         if (analysis.notice != null)
           Padding(
             padding: const EdgeInsets.only(top: 12),
@@ -369,7 +379,7 @@ class _AnalysisCard extends StatelessWidget {
               ),
             ),
           ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         const Divider(height: 1, thickness: 1, color: AppColors.hairline),
         const SizedBox(height: 10),
         Row(
@@ -407,96 +417,332 @@ class _AnalysisCard extends StatelessWidget {
   }
 }
 
-/// One conclusion: a quiet gold ordinal, the sentence, its numbers, and a
-/// chevron that says the row opens. The ordinal carries the rhythm that a plain
-/// stack of paragraphs lacks.
-class _SuggestionRow extends StatelessWidget {
-  const _SuggestionRow({
+/// One conclusion and the chart that produced it (AI page, direction B).
+///
+/// The chart is picked from the conclusion's own 依据 line: a category name
+/// draws that category's share of the month, a date draws that day's bar, a
+/// savings word draws the target. When nothing matches the card keeps the
+/// sentence and its numbers and shows no chart rather than an invented one.
+class _SuggestionCard extends StatelessWidget {
+  const _SuggestionCard({
     super.key,
-    required this.ordinal,
     required this.suggestion,
+    required this.evidence,
     required this.basisKey,
     required this.onTap,
   });
 
-  final int ordinal;
   final AiSuggestion suggestion;
+  final AiEvidence evidence;
   final Key basisKey;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final pick = _EvidencePick.of(suggestion.basis, evidence);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: AppColors.hairline)),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 13),
+        decoration: BoxDecoration(
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(AppRadius.l),
+          border: Border.all(color: AppColors.hairline),
         ),
-        child: Row(
+        child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            SizedBox(
-              width: 28,
-              child: Text(
-                ordinal.toString().padLeft(2, '0'),
-                style: const TextStyle(
-                  fontFamily: AppFont.numberFamily,
-                  fontSize: 13,
-                  height: 22 / 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.goldAccent,
-                  fontFeatures: AppFont.tabularFigures,
-                ),
-              ),
-            ),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    suggestion.text,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontFamily: AppFont.sansFamily,
-                      fontSize: 15,
-                      height: 22 / 15,
-                      color: AppColors.ink,
-                    ),
+            if (pick.kind != _EvidenceKind.none) ...[
+              _EvidenceStrip(pick: pick, evidence: evidence),
+              const SizedBox(height: 14),
+            ],
+            Text(suggestion.text, style: _St.serifBody),
+            const SizedBox(height: 6),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 5, right: 6),
+                  child: Container(
+                    width: 3,
+                    height: 3,
+                    color: AppColors.goldAccent,
                   ),
-                  if (suggestion.basis != null) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      suggestion.basis!,
-                      key: basisKey,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontFamily: AppFont.sansFamily,
-                        fontSize: AppFont.smallLine,
-                        height: 16 / 12,
-                        color: AppColors.inkSecondary,
-                        fontFeatures: AppFont.tabularFigures,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            const Padding(
-              padding: EdgeInsets.only(top: 2),
-              child: Icon(
-                Icons.chevron_right,
-                size: 18,
-                color: AppColors.inkSecondary,
-              ),
+                ),
+                Expanded(
+                  child: Text(
+                    suggestion.basis ?? '依据未给出',
+                    key: basisKey,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: _St.basis,
+                  ),
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(left: 8, top: 1),
+                  child: Text('›', style: _St.chevron),
+                ),
+              ],
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+enum _EvidenceKind { category, day, savings, none }
+
+/// What the card can prove about one conclusion, decided from its 依据 text.
+class _EvidencePick {
+  const _EvidencePick(this.kind, {this.category, this.day, this.dayCents});
+
+  final _EvidenceKind kind;
+  final AiEvidenceSlice? category;
+  final int? day;
+  final int? dayCents;
+
+  static _EvidencePick of(String? basis, AiEvidence data) {
+    if (basis == null || basis.trim().isEmpty) {
+      return const _EvidencePick(_EvidenceKind.none);
+    }
+    // A named category is the most common basis and beats a bare date.
+    AiEvidenceSlice? match;
+    for (final slice in data.categories) {
+      if (slice.name.isEmpty || slice.name == '未分类') continue;
+      if (!basis.contains(slice.name)) continue;
+      if (match == null || slice.name.length > match.name.length) {
+        match = slice;
+      }
+    }
+    if (match != null) {
+      return _EvidencePick(_EvidenceKind.category, category: match);
+    }
+
+    final dateMatch =
+        RegExp(r'(\d{1,2})\s*月\s*(\d{1,2})\s*日').firstMatch(basis) ??
+        RegExp(r'(\d{1,2})/(\d{1,2})').firstMatch(basis);
+    if (dateMatch != null && data.dailyCents.isNotEmpty) {
+      final day = int.tryParse(dateMatch.group(2)!);
+      if (day != null && day >= 1 && day <= data.daysInMonth) {
+        return _EvidencePick(
+          _EvidenceKind.day,
+          day: day,
+          dayCents: data.dailyCents[day - 1],
+        );
+      }
+    }
+
+    final saves =
+        basis.contains('储蓄') || basis.contains('攒') || basis.contains('目标');
+    if (saves && (data.savingsTargetCents ?? 0) > 0) {
+      return const _EvidencePick(_EvidenceKind.savings);
+    }
+    return const _EvidencePick(_EvidenceKind.none);
+  }
+}
+
+/// The chart strip at the top of one conclusion card.
+class _EvidenceStrip extends StatelessWidget {
+  const _EvidenceStrip({required this.pick, required this.evidence});
+
+  final _EvidencePick pick;
+  final AiEvidence evidence;
+
+  @override
+  Widget build(BuildContext context) {
+    switch (pick.kind) {
+      case _EvidenceKind.category:
+        return _CategoryEvidence(slice: pick.category!, evidence: evidence);
+      case _EvidenceKind.day:
+        return _DayEvidence(
+          day: pick.day!,
+          cents: pick.dayCents ?? 0,
+          evidence: evidence,
+        );
+      case _EvidenceKind.savings:
+        return _SavingsEvidence(evidence: evidence);
+      case _EvidenceKind.none:
+        return const SizedBox.shrink();
+    }
+  }
+}
+
+/// The month's categories as one segmented bar, the cited one in gold.
+class _CategoryEvidence extends StatelessWidget {
+  const _CategoryEvidence({required this.slice, required this.evidence});
+
+  final AiEvidenceSlice slice;
+  final AiEvidence evidence;
+
+  @override
+  Widget build(BuildContext context) {
+    final slices = evidence.categories.take(6).toList(growable: false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 6,
+          child: Row(
+            children: [
+              for (var i = 0; i < slices.length; i++) ...[
+                if (i > 0) const SizedBox(width: 2),
+                Expanded(
+                  flex: math.max(1, (slices[i].share * 1000).round()),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: slices[i].name == slice.name
+                          ? AppColors.goldAccent
+                          : AppColors.overlay,
+                      borderRadius: BorderRadius.circular(AppRadius.stack),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 9),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text(slice.name, style: _St.evidenceLabel),
+            const SizedBox(width: 8),
+            Text(MoneyFormat.yuan(slice.cents), style: _St.evidenceNumber),
+            const Spacer(),
+            Text(
+              '${(slice.share * 100).toStringAsFixed(1)}%',
+              style: _St.evidenceMeta,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Every day of the month as thin bars, the cited day in gold.
+class _DayEvidence extends StatelessWidget {
+  const _DayEvidence({
+    required this.day,
+    required this.cents,
+    required this.evidence,
+  });
+
+  final int day;
+  final int cents;
+  final AiEvidence evidence;
+
+  @override
+  Widget build(BuildContext context) {
+    var max = 0;
+    for (final value in evidence.dailyCents) {
+      if (value > max) max = value;
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 44,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (var i = 0; i < evidence.dailyCents.length; i++) ...[
+                if (i > 0) const SizedBox(width: 2),
+                Expanded(
+                  child: Container(
+                    height: max <= 0
+                        ? 1
+                        : math.max(1, 44 * evidence.dailyCents[i] / max),
+                    color: i + 1 == day
+                        ? AppColors.goldAccent
+                        : AppColors.elevated,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 9),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text(
+              '${evidence.yearMonth.split('-').last} 月 $day 日',
+              style: _St.evidenceLabel,
+            ),
+            const SizedBox(width: 8),
+            Text(MoneyFormat.yuan(cents), style: _St.evidenceNumber),
+            const Spacer(),
+            Text(
+              '日均 ${MoneyFormat.yuan(_dayAverage(evidence))}',
+              style: _St.evidenceMeta,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  static int _dayAverage(AiEvidence evidence) {
+    final days = evidence.dailyCents.where((c) => c > 0).length;
+    if (days <= 0) return 0;
+    return evidence.totalSpentCents ~/ days;
+  }
+}
+
+/// The month's savings target with what has been set aside so far.
+class _SavingsEvidence extends StatelessWidget {
+  const _SavingsEvidence({required this.evidence});
+
+  final AiEvidence evidence;
+
+  @override
+  Widget build(BuildContext context) {
+    final target = evidence.savingsTargetCents ?? 0;
+    final saved = evidence.savingsSavedCents ?? 0;
+    final ratio = target <= 0 ? 0.0 : (saved / target).clamp(0.0, 1.0);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: 6,
+          child: Stack(
+            children: [
+              Container(
+                decoration: BoxDecoration(
+                  color: AppColors.overlay,
+                  borderRadius: BorderRadius.circular(AppRadius.stack),
+                ),
+              ),
+              FractionallySizedBox(
+                widthFactor: ratio,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.goldAccent,
+                    borderRadius: BorderRadius.circular(AppRadius.stack),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 9),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text('已存', style: _St.evidenceLabel),
+            const SizedBox(width: 8),
+            Text(MoneyFormat.yuan(saved), style: _St.evidenceNumber),
+            const Spacer(),
+            Text('目标 ${MoneyFormat.yuan(target)}', style: _St.evidenceMeta),
+          ],
+        ),
+      ],
     );
   }
 }
@@ -751,6 +997,55 @@ abstract final class _St {
     fontSize: AppFont.smallLine,
     height: 16 / 12,
     color: AppColors.inkSecondary,
+  );
+
+  /// The conclusion itself: serif prose, the one voice on this page that is not
+  /// UI chrome.
+  static const TextStyle serifBody = TextStyle(
+    fontFamily: AppFont.serifFamily,
+    fontSize: 16,
+    height: 27 / 16,
+    fontWeight: FontWeight.w500,
+    color: AppColors.ink,
+  );
+
+  static const TextStyle basis = TextStyle(
+    fontFamily: AppFont.sansFamily,
+    fontSize: AppFont.smallLine,
+    height: 17 / 12,
+    color: AppColors.inkSecondary,
+    fontFeatures: AppFont.tabularFigures,
+  );
+
+  static const TextStyle chevron = TextStyle(
+    fontFamily: AppFont.serifFamily,
+    fontSize: 16,
+    height: 20 / 16,
+    color: AppColors.inkSecondary,
+  );
+
+  static const TextStyle evidenceLabel = TextStyle(
+    fontFamily: AppFont.serifFamily,
+    fontSize: 13,
+    height: 18 / 13,
+    color: AppColors.ink,
+  );
+
+  static const TextStyle evidenceNumber = TextStyle(
+    fontFamily: AppFont.numberFamily,
+    fontSize: 17,
+    height: 22 / 17,
+    fontWeight: FontWeight.w600,
+    color: AppColors.goldAccent,
+    fontFeatures: AppFont.tabularFigures,
+  );
+
+  static const TextStyle evidenceMeta = TextStyle(
+    fontFamily: AppFont.sansFamily,
+    fontSize: AppFont.smallLine,
+    height: 16 / 12,
+    color: AppColors.inkSecondary,
+    fontFeatures: AppFont.tabularFigures,
   );
 }
 

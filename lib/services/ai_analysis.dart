@@ -5,6 +5,7 @@ import '../data/app_database.dart';
 import '../domain/models.dart';
 import 'ai_client.dart';
 import 'ai_context.dart';
+import 'ai_evidence.dart';
 import 'ai_prompts.dart';
 import 'ai_providers.dart';
 import 'budget_engine.dart';
@@ -27,6 +28,7 @@ class AiMonthlyAnalysis {
     this.staleCache = false,
     this.notice,
     this.scope = AiAnalysisScope.month,
+    this.evidence = AiEvidence.empty,
   });
 
   final List<AiSuggestion> suggestions;
@@ -42,6 +44,10 @@ class AiMonthlyAnalysis {
   final String? notice;
 
   final AiAnalysisScope scope;
+
+  /// The numbers behind the suggestions, read in the same pass as the request
+  /// so a chart can never disagree with the sentence above it.
+  final AiEvidence evidence;
 
   bool get isEmpty => suggestions.isEmpty;
 }
@@ -135,6 +141,14 @@ class AiAnalysisController extends Notifier<AiMonthlyAnalysis> {
         now: now,
         assets: assets,
       );
+      // The charts on the page come from the same pass as the request.
+      final evidence = AiEvidence.forMonth(
+        month: month,
+        budget: budget,
+        transactions: transactions,
+        categories: categories,
+        assets: assets,
+      );
 
       final cacheFresh =
           cached != null && cached.fingerprint == aggregate.fingerprint;
@@ -144,6 +158,7 @@ class AiAnalysisController extends Notifier<AiMonthlyAnalysis> {
             suggestions: parseReply(cached.body),
             generatedAt: cached.generatedAt,
             fromCache: true,
+            evidence: evidence,
           ),
         );
         return;
@@ -157,6 +172,7 @@ class AiAnalysisController extends Notifier<AiMonthlyAnalysis> {
             suggestions: const <AiSuggestion>[],
             generatedAt: cached?.generatedAt,
             fromCache: cached != null,
+            evidence: evidence,
           ),
         );
         return;
@@ -189,6 +205,7 @@ class AiAnalysisController extends Notifier<AiMonthlyAnalysis> {
               fromCache: cached != null,
               staleCache: cached != null,
               notice: '这次的回复不可用，已保留上一次',
+              evidence: evidence,
             ),
           );
           return;
@@ -205,6 +222,7 @@ class AiAnalysisController extends Notifier<AiMonthlyAnalysis> {
           AiMonthlyAnalysis(
             suggestions: suggestions,
             generatedAt: DateTime.now(),
+            evidence: evidence,
           ),
         );
       } on AiTransportFailure catch (failure) {
@@ -217,6 +235,7 @@ class AiAnalysisController extends Notifier<AiMonthlyAnalysis> {
             fromCache: cached != null,
             staleCache: cached != null,
             notice: messageFor(failure.kind),
+            evidence: evidence,
           ),
         );
       }

@@ -82,17 +82,19 @@ class _AiReportCardState extends ConsumerState<AiReportCard> {
               transactions: allTxs,
               existingBills: existingBills,
             );
-            final monthlyFixedCents =
-                RecurringBillService.monthlyTotalCents(existingBills);
+            final monthlyFixedCents = RecurringBillService.monthlyTotalCents(
+              existingBills,
+            );
 
             return Container(
               key: const Key('stats_ai_report_card'),
               margin: const EdgeInsets.only(top: 8),
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.surface,
-                borderRadius: BorderRadius.circular(AppRadius.l),
-                border: Border.all(color: AppColors.hairline),
+              // The statistics page is a ledger, not a stack of cards: the
+              // reading sits on the page under a hairline like every other
+              // section instead of inside a plate of its own.
+              padding: const EdgeInsets.only(top: 14),
+              decoration: const BoxDecoration(
+                border: Border(top: BorderSide(color: AppColors.hairline)),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -126,7 +128,10 @@ class _AiReportCardState extends ConsumerState<AiReportCard> {
                               .read(aiReportAnalysisProvider.notifier)
                               .load(widget.scope, force: true),
                           child: const Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 2,
+                            ),
                             child: Text(
                               '重新解读',
                               style: TextStyle(
@@ -187,11 +192,15 @@ class _AiReportCardState extends ConsumerState<AiReportCard> {
                             minimumSize: Size.zero,
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             shape: RoundedRectangleBorder(
-                              borderRadius:
-                                  BorderRadius.circular(AppRadius.recordPill),
+                              borderRadius: BorderRadius.circular(
+                                AppRadius.recordPill,
+                              ),
                             ),
                           ),
-                          child: const Text('去配置', style: TextStyle(fontSize: 12)),
+                          child: const Text(
+                            '去配置',
+                            style: TextStyle(fontSize: 12),
+                          ),
                         ),
                       ],
                     )

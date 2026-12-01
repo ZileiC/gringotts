@@ -113,13 +113,37 @@ class HttpAiTransport implements AiTransport {
       );
     } on HandshakeException {
       throw const AiTransportFailure(AiErrorKind.network, 'TLS handshake');
+    } on TlsException catch (error) {
+      // Separate from HandshakeException: this is the one Android throws when a
+      // certificate cannot be trusted (captive portal, intercepting proxy,
+      // wrong device clock). It used to fall into the catch-all and lose every
+      // detail.
+      throw AiTransportFailure(
+        AiErrorKind.network,
+        'TLS: ${_short(error.message)}',
+      );
     } on HttpException catch (error) {
-      throw AiTransportFailure(AiErrorKind.network, 'HTTP: ${error.message}');
+      throw AiTransportFailure(
+        AiErrorKind.network,
+        'HTTP: ${_short(error.message)}',
+      );
+    } on IOException catch (error) {
+      throw AiTransportFailure(
+        AiErrorKind.network,
+        'IO: ${_short(error.toString())}',
+      );
     } on FormatException {
       throw const AiTransportFailure(AiErrorKind.network, 'Bad URL or body');
     } finally {
       client.close(force: true);
     }
+  }
+
+  /// First line only, and short: enough to name the failure, never enough to
+  /// carry a request.
+  static String _short(String text) {
+    final line = text.split('\n').first.trim();
+    return line.length <= 80 ? line : '${line.substring(0, 80)}…';
   }
 }
 
@@ -180,7 +204,8 @@ class AiClient {
       if (statusError != null) {
         return AiTestResult.failed(
           statusError,
-          detail: 'HTTP ${response.statusCode}',
+          detail:
+              'HTTP ${response.statusCode} · ${stopwatch.elapsedMilliseconds}ms',
         );
       }
       if (!_hasReplyContent(response.body)) {
@@ -188,14 +213,26 @@ class AiClient {
       }
       return AiTestResult.ok(stopwatch.elapsedMilliseconds);
     } on AiTransportFailure catch (failure) {
-      return AiTestResult.failed(failure.kind, detail: failure.detail);
+      // The elapsed time separates a request that never left (a few
+      // milliseconds) from one that died in a TLS handshake or a timeout.
+      return AiTestResult.failed(
+        failure.kind,
+        detail:
+            '${failure.detail ?? failure.kind.name} · '
+            '${stopwatch.elapsedMilliseconds}ms',
+      );
     } on FormatException {
-      return const AiTestResult.failed(AiErrorKind.network);
-    } catch (_) {
-      // Never surface the raw error: a message could carry request material.
-      // The key itself is only ever in the header, but the contract refuses to
-      // leak anything.
-      return const AiTestResult.failed(AiErrorKind.network);
+      return AiTestResult.failed(
+        AiErrorKind.network,
+        detail: 'Bad URL or body · ${stopwatch.elapsedMilliseconds}ms',
+      );
+    } catch (error) {
+      // Nothing raw reaches the screen, but the exception TYPE names the class
+      // of failure and cannot carry request material.
+      return AiTestResult.failed(
+        AiErrorKind.network,
+        detail: '${error.runtimeType} · ${stopwatch.elapsedMilliseconds}ms',
+      );
     }
   }
 

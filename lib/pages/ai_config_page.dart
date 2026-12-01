@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../app/build_stamp.dart';
 import '../services/ai_client.dart';
 import '../services/ai_providers.dart';
 import '../services/ai_settings.dart';
@@ -358,6 +359,17 @@ class _ConfigBodyState extends ConsumerState<_ConfigBody> {
           _sectionLabel('存储与隐私'),
           const SizedBox(height: AppSpacing.s),
           const _PrivacyCard(),
+          const SizedBox(height: AppSpacing.l),
+          // A visible stamp: when a report says "nothing changed", this line
+          // says which build is actually installed.
+          const Text(
+            '内部版本 $kBuildStamp',
+            key: Key('ai_build_stamp'),
+            style: TextStyle(
+              fontSize: AppFont.smallLine,
+              color: AppColors.inkSecondary,
+            ),
+          ),
         ],
       ),
     );

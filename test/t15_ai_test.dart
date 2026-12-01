@@ -324,7 +324,8 @@ void main() {
         throw const AiTransportFailure(AiErrorKind.network);
     await tester.tap(button);
     await tester.pumpAndSettle();
-    expect(find.text('连不上，检查网络或接口地址'), findsOneWidget);
+    // The status line now always carries a machine reason and the elapsed time.
+    expect(find.textContaining('连不上，检查网络或接口地址'), findsOneWidget);
 
     await disposeTree(tester);
   });
